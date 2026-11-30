@@ -53,6 +53,9 @@ function ew_claim_defaults() {
 		'school_label'  => 'Which school do they go to?',
 		/* Ben, 28 Nov 2026: the school is good to know but not a must; shown beside the school label. */
 		'school_optional' => 'Optional',
+		/* Ben, 30 Nov 2026: "yes" = the question is a plain typed answer (e.g. a business's company name):
+		   one box, no school list, nothing added to the shared school list. */
+		'free_text'     => '',
 		/* More than one child: one school box each, so brothers and sisters at different schools are counted. */
 		'schools_label' => 'Which schools do they go to?',
 		'child_label'   => 'Child {n}',
@@ -457,7 +460,8 @@ function ew_claim_shortcode( $atts, $content = null ) {
 		'tk'          => array( 'title' => $a['ticket_title'], 'home' => $a['home'] ),
 		'one'         => array( $a['adult_one'], $a['child_one'] ),
 		'many'        => array( $a['adult_many'], $a['child_many'] ),
-		'schools'     => ew_claim_schools( $content ),
+		'schools'     => 'yes' === trim( (string) $a['free_text'] ) ? array() : ew_claim_schools( $content ),
+		'free'        => 'yes' === trim( (string) $a['free_text'] ) ? 1 : 0,
 		'rest'        => esc_url_raw( rest_url( 'eastwood/v1/claim' ) ),
 		'api'         => esc_url_raw( rest_url( 'eastwood/v1/' ) ),
 		'ending'      => $a['ending'],
@@ -1111,7 +1115,7 @@ function ew_claim_js() {
    p.close = function(){ list.hidden = true; box.classList.remove('open'); input.setAttribute('aria-expanded','false'); };
    function show(){
      var q = norm(input.value);
-     if(q.length < 2){ p.close(); return; }
+     if(W.free || q.length < 2){ p.close(); return; }
      var hits = schools.filter(function(s){ return norm(s).indexOf(q) > -1; }).slice(0, 8);
      var v = input.value.trim(), h = hits.map(function(s){
        var i = s.toLowerCase().indexOf(v.toLowerCase());
@@ -1143,11 +1147,11 @@ function ew_claim_js() {
  function renderSchools(){
    if(!sbox) return;
    picks.forEach(function(p, i){ kept[i] = {v: p.input.value, s: p.school}; });
-   var multi = count.children > 1, n = multi ? count.children : 1, h = '';
+   var multi = !W.free && count.children > 1, n = multi ? count.children : 1, h = '';
    if(slab) slab.textContent = multi ? W.schools_label : W.school_label;
    for(var i = 0; i < n; i++){
      h += '<div class="ewc-schrow">' + (multi ? '<label class="ewc-lab ewc-kid" for="ewcSchool' + (i || '') + '">' + esc(String(W.child || '').replace('{n}', i + 1)) + '</label>' : '')
-       + '<div class="ewc-search"><div class="ewc-sbox">' + ico + '<input id="ewcSchool' + (i || '') + '" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ewcList' + i + '"' + (multi ? '' : ' aria-label="' + esc(W.school_label) + '"') + '></div>'
+       + '<div class="ewc-search"><div class="ewc-sbox">' + (W.free ? '' : ico) + '<input id="ewcSchool' + (i || '') + '" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ewcList' + i + '"' + (multi ? '' : ' aria-label="' + esc(W.school_label) + '"') + '></div>'
        + '<div class="ewc-list" id="ewcList' + i + '" role="listbox" hidden></div></div></div>';
    }
    sbox.innerHTML = h;
