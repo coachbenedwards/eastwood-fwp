@@ -294,3 +294,40 @@ add_action( 'rest_api_init', function () {
 		},
 	) );
 } );
+
+/**
+ * Bookings → Emma access. An admin makes Emma's key here; it is shown once
+ * to copy into Vercel (CONN_EASTWOOD_SITE_SECRET), then only its last four
+ * characters are shown. Making a new key switches the old one off.
+ */
+add_action( 'admin_menu', function () {
+	add_submenu_page( 'edit.php?post_type=ewt_booking', 'Emma access', 'Emma access', 'manage_options', 'ew-emma-access', 'ew_emma_access_page' );
+} );
+
+function ew_emma_access_page() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$fresh = '';
+	if ( isset( $_POST['ew_emma_new_key'] ) && check_admin_referer( 'ew_emma_new_key' ) ) {
+		$fresh = wp_generate_password( 40, false, false );
+		update_option( 'ew_emma_key', $fresh, false );
+	}
+	$key = (string) get_option( 'ew_emma_key', '' );
+	echo '<div class="wrap"><h1>Emma access</h1>';
+	echo '<p>Lets Emma read ticket bookings, free claims, half-time sign-ups and shirt orders.</p>';
+	if ( '' !== $fresh ) {
+		echo '<p><strong>Copy this key now. It won\'t be shown again.</strong></p>';
+		echo '<p><input type="text" readonly id="ew-emma-key" value="' . esc_attr( $fresh ) . '" style="width:420px;font-family:monospace"> ';
+		echo '<button type="button" class="button" onclick="var i=document.getElementById(\'ew-emma-key\');i.select();navigator.clipboard.writeText(i.value);this.textContent=\'Copied\'">Copy</button></p>';
+		echo '<p>Paste it into Vercel as <code>CONN_EASTWOOD_SITE_SECRET</code>, then redeploy.</p>';
+	} elseif ( strlen( $key ) >= 24 ) {
+		echo '<p>Emma has a key, ending <code>' . esc_html( substr( $key, -4 ) ) . '</code>.</p>';
+	} else {
+		echo '<p>Emma has no key yet.</p>';
+	}
+	echo '<form method="post">';
+	wp_nonce_field( 'ew_emma_new_key' );
+	echo '<p><button class="button button-primary" name="ew_emma_new_key" value="1">' . ( strlen( $key ) >= 24 ? 'Make a new key' : 'Make Emma\'s key' ) . '</button></p>';
+	echo '</form></div>';
+}
