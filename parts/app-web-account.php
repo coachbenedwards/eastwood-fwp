@@ -40,7 +40,7 @@ function ew_acc_defaults() {
 		'signin_button' => 'Sign in',
 		'new_here'      => 'New here?',
 		'create_link'   => 'Create an account',
-		'forgot_link'   => 'Forgotten your password?',
+		'forgot_link'   => 'Forgot password?',
 		'or'            => 'or',
 		'social'        => 'off',
 		'apple'         => 'Continue with Apple',

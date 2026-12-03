@@ -179,7 +179,7 @@ function ew_claim_defaults() {
 		'has_line'      => 'Enter your MyEastwood password.',
 		'pw_label'      => 'Password',
 		'signin_email'  => 'Email',
-		'forgot'        => 'Forgotten your password?',
+		'forgot'        => 'Forgot password?',
 		'forgot_url'    => '/my-tickets/?reset',
 		'account_url'   => '/my-tickets/',
 		'short_pw'      => 'At least 8 characters, please.',

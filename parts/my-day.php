@@ -76,7 +76,7 @@ function ew_day_defaults() {
 		'new_here'      => 'New here?',
 		'create_link'   => 'Create an account',
 		'create_url'    => '/my-tickets/?create',
-		'forgot_link'   => 'Forgotten your password?',
+		'forgot_link'   => 'Forgot password?',
 		'forgot_url'    => '/my-tickets/?reset',
 		'booked'        => 'Booked on eastwoodfc.com?',
 		'ref_link'      => 'Use your booking reference',
