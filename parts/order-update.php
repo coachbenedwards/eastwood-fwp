@@ -305,12 +305,9 @@ function ew_ou_taken( $event, $skip = 0 ) {
 /** Tell Ben by email and by Emma on WhatsApp. */
 function ew_ou_tell_ben( $subject, $text ) {
 	wp_mail( (string) get_option( 'ew_ou_alert_to', 'ben@benedwards.com' ), $subject, $text );
-	wp_remote_post( 'https://enabled.app.n8n.cloud/webhook/eastwood-ben-update-7b0c5d20f14a4110b8fe', array(
-		'timeout'  => 5,
-		'blocking' => false,
-		'headers'  => array( 'Content-Type' => 'application/json' ),
-		'body'     => wp_json_encode( array( 'text' => $subject . "\n\n" . $text, 'p1' => $subject, 'p2' => 'none', 'p3' => 'none', 'p4' => 'none', 'p5' => 'none' ) ),
-	) );
+	if ( function_exists( 'ew_tell_emma' ) ) {
+		ew_tell_emma( $subject . "\n\n" . $text, 'website ticket alert: ' . $subject );
+	}
 }
 
 /** Tell Ben once each as tickets for the game pass 2,500 and 3,000. Claims and sales never stop. */
