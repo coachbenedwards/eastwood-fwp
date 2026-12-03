@@ -224,7 +224,10 @@ function ew_optin_step_one( $p, $a, $opt = array() ) {
 	$h .= '<label class="' . esc_attr( $p ) . '-lab" for="' . esc_attr( $p ) . 'Email">' . esc_html( $a['email_label'] ) . '</label>';
 	$h .= '<input class="' . esc_attr( $p ) . '-in" id="' . esc_attr( $p ) . 'Email" type="email" autocomplete="email" required data-ewo-email>';
 	$h .= '<p class="' . esc_attr( $p ) . '-err" role="alert" data-ewo-err1></p>';
-	$h .= '<button type="button" class="' . esc_attr( $p ) . '-btn" data-ewo-next>' . esc_html( $a['send'] ) . '</button>';
+	/* $opt['extra']: the block's own buttons under the email (the claim page's "Got a code?"); its own buttons then press the hidden Continue. */
+	$extra = (string) ( $opt['extra'] ?? '' );
+	$h .= $extra;
+	$h .= '<button type="button" class="' . esc_attr( $p ) . '-btn" data-ewo-next' . ( '' !== $extra ? ' hidden' : '' ) . '>' . esc_html( $a['send'] ) . '</button>';
 	return $h . '</div>';
 }
 

@@ -62,7 +62,7 @@ function ew_claim_defaults() {
 		'same_q'        => 'Same school?',
 		'same_link'     => 'Use one school for all',
 		/* The code step, after the email. */
-		'cc_skip'       => 'Continue without one',
+		'cc_skip'       => 'Continue without code',
 		/* One shared code for everyone (case, spaces and dots ignored). The claim is recorded as family_name. Empty = no shared code. */
 		'family_code'   => 'BBC',
 		'family_name'   => 'Big BBC Family Ticket',
@@ -93,7 +93,7 @@ function ew_claim_defaults() {
 		/* A personal claim link (?c=CODE, parts/claim-codes.php). */
 		'cc_used'       => "You've already claimed your tickets with this link. They're in the Eastwood app.",
 		'cc_expired'    => "This link has run out, but you can still claim below.",
-		'cc_q'          => 'Got a code from us?',
+		'cc_q'          => 'Got a code?',
 		'cc_link'       => 'Enter your code',
 		'cc_label'      => 'Your code',
 		'cc_go'         => 'Use code',
@@ -527,7 +527,20 @@ function ew_claim_shortcode( $atts, $content = null ) {
 	/* Step 1: the email on its own, saved the moment the button is pressed. The code is asked for next. */
 	$bad = $cc && 'none' === $cc['state'];
 	$h  .= '<form class="ewc-step' . ( $bad ? ' ewc-usecode' : '' ) . '" novalidate>';
-	$h  .= ew_optin_step_one( 'ewc', array_merge( $a, array( 'form_title' => $a['details_title'], 'send' => $a['continue'] ) ) );
+	/* Ben, 3 Dec 2026: under the email, "Got a code?" with two big buttons on the same page.
+	   "Enter your code" opens the code box under the email; either way the email is saved on the press. */
+	$choice = '';
+	if ( ! $bad && empty( $words['invite'] ) ) {
+		$choice  = '<div class="ewc-choice" data-ewc-choice><p class="ewc-choiceq">' . esc_html( $a['cc_q'] ) . '</p>';
+		$choice .= '<button type="button" class="ewc-btn ewc-btn2" data-ewc-wantcode>' . esc_html( $a['cc_link'] ) . '</button>';
+		$choice .= '<button type="button" class="ewc-btn" data-ewc-nocode>' . esc_html( $a['cc_skip'] ) . '</button></div>';
+		$choice .= '<div class="ewc-codebox1" data-ewc-code1 hidden><label class="ewc-lab" for="ewcCode1">' . esc_html( $a['cc_label'] ) . '</label>';
+		$choice .= '<input class="ewc-in" id="ewcCode1" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">';
+		$choice .= '<p class="ewc-err" role="alert" data-ewc-err1c></p>';
+		$choice .= '<button type="button" class="ewc-btn" data-ewc-code1go>' . esc_html( $a['continue'] ) . '</button>';
+		$choice .= '<p class="ewc-codeq ewc-skip1"><button type="button" class="ewc-codelink" data-ewc-nocode>' . esc_html( $a['cc_skip'] ) . '</button></p></div>';
+	}
+	$h  .= ew_optin_step_one( 'ewc', array_merge( $a, array( 'form_title' => $a['details_title'], 'send' => $a['continue'] ) ), array( 'extra' => $choice ) );
 
 	/* Step 2: the code first (a personal code, or the shared family code), then who's coming. */
 	$h .= '<div class="ewc-step" data-step="2" data-ewo-two hidden>';
@@ -537,8 +550,6 @@ function ew_claim_shortcode( $atts, $content = null ) {
 	$h .= '<button type="button" class="ewc-btn" data-ewc-codego>' . esc_html( $a['continue'] ) . '</button>';
 	$h .= '<div class="ewc-ccq"><p class="ewc-codeq">' . esc_html( $a['cc_back_q'] ) . '</p><p class="ewc-codeq"><button type="button" class="ewc-codelink" data-ewc-codeskip>' . esc_html( $a['cc_skip'] ) . '</button></p></div></div>';
 	$h .= '<div data-ewc-panel="who" hidden>';
-	/* Ben, 28 Nov 2026: step two opens on who's coming; a code is a small link for the few who have one. */
-	$h .= '<div class="ewc-ccq ewc-gotcode"><p class="ewc-codeq">' . esc_html( $a['cc_q'] ) . '</p><p class="ewc-codeq"><button type="button" class="ewc-codelink" data-ewc-codeopen>' . esc_html( $a['cc_link'] ) . '</button></p></div>';
 	$h .= '<label class="ewc-lab" for="ewcName">' . esc_html( $a['name_label'] ) . '</label><input class="ewc-in" id="ewcName" type="text" autocomplete="name" required data-ewo-save="name">';
 	$h .= '<div class="ewc-head"><span>' . esc_html( $a['who_title'] ) . '</span></div>';
 	$h .= '<p class="ewc-lab">' . esc_html( $a['count_label'] ) . '</p><div class="ewc-counts">';
@@ -1015,7 +1026,7 @@ function ew_claim_css() {
 .ewc-letin{margin-top:16px}
 .ewc-grow{flex:1 1 auto;min-height:16px}
 .ewc-cc{margin-top:18px;text-align:center}.ewc .ewc-codeq{margin:0;font-family:\'Instrument Sans\',system-ui,sans-serif;font-size:14px;font-weight:400;letter-spacing:0;text-transform:none;line-height:1.8;color:#e6e6e6}.ewc-cc .ewc-in{font-family:\'Instrument Sans\',system-ui,sans-serif;letter-spacing:.5px}
-.ewc-gotcode{margin:0 0 18px;text-align:center}
+.ewc-gotcode{margin:0 0 18px;text-align:center}.ewc .ewc-choiceq{margin:22px 0 0;font-family:\'Instrument Sans\',system-ui,sans-serif;font-size:14px;font-weight:700;letter-spacing:0;text-transform:none;color:#fff}.ewc-choice .ewc-btn{margin-top:12px;font-size:17px}.ewc-choice .ewc-btn2{border:2px solid #fff}.ewc-codebox1{margin-top:18px}.ewc .ewc-skip1{margin-top:14px;text-align:center}
 .ewc-codelink{background:none;border:0;padding:0;font:inherit;color:#fff;text-decoration:underline;cursor:pointer}
 .ewc-codebox{text-align:left}.ewc-codebox .ewc-ccq{margin-top:14px;text-align:center}.ewc-usecode [data-ewo-one]>:not(.ewc-head){display:none!important}.ewc-usecode .ewc-cc{margin-top:0}.ewc-btn2{background:transparent;border:1px solid rgba(255,255,255,.6)}
 .ewc .ewc-small{margin:0;font-size:15px;line-height:1.5;color:#e6e6e6;text-align:center}
@@ -1101,7 +1112,34 @@ function ew_claim_js() {
    if(pWho) pWho.hidden = n !== 'who';
    var f = n === 'code' ? cin : root.querySelector('#ewcName'); if(f && !f.value){ try{ f.focus(); }catch(x){} }
  }
- var O = window.ewOptin ? ewOptin(root, W, {open: function(){ panel(!inviteCode && root.querySelector('form.ewc-usecode') ? 'code' : 'who'); }}) : {bid: 0, key: '', email: ''};
+ var picked = '';
+ var O = window.ewOptin ? ewOptin(root, W, {open: function(){ panel(picked || (!inviteCode && root.querySelector('form.ewc-usecode') ? 'code' : 'who')); }}) : {bid: 0, key: '', email: ''};
+ /* Step one's "Got a code?": the two buttons, and the code box under the email. */
+ var ch = root.querySelector('[data-ewc-choice]'), cb1 = root.querySelector('[data-ewc-code1]');
+ if(ch && cb1){
+   var next1 = root.querySelector('[data-ewo-next]'), cin1 = cb1.querySelector('#ewcCode1'), cerr1 = cb1.querySelector('[data-ewc-err1c]'), cgo1 = cb1.querySelector('[data-ewc-code1go]');
+   var saveEmail = function(){ picked = 'who'; next1.click(); };
+   var checkCode = function(){
+     var raw = cin1.value.trim(); if(!raw){ cin1.focus(); return; }
+     cerr1.textContent = ''; cgo1.disabled = true;
+     fetch(W.rest + '/code', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({page: page, code: raw})})
+       .then(function(r){ return r.json().then(function(j){ return {ok: r.ok, j: j}; }); })
+       .then(function(x){
+         cgo1.disabled = false;
+         var j = x.j || {};
+         if(!x.ok){ cerr1.textContent = j.message || W.failed; return; }
+         promo = j.promo || '';
+         if(j.invite){ inviteCode = j.invite.code; fill(j.invite); }
+         saveEmail();
+       }).catch(function(){ cgo1.disabled = false; cerr1.textContent = W.failed; });
+   };
+   root.addEventListener('click', function(e){
+     if(e.target.closest('[data-ewc-wantcode]')){ ch.hidden = true; cb1.hidden = false; try{ cin1.focus(); }catch(x){} return; }
+     if(e.target.closest('[data-ewc-code1go]')){ checkCode(); return; }
+     if(e.target.closest('[data-ewc-nocode]')){ promo = ''; cerr1.textContent = ''; saveEmail(); }
+   });
+   cin1.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); checkCode(); } });
+ }
  var schools = W.schools || [];
  var count = {adults: 1, children: 0};
  var sbox = root.querySelector('[data-ewc-schools]'), slab = root.querySelector('[data-ewc-schlab]'), same = root.querySelector('[data-ewc-same]');
