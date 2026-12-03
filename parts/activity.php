@@ -258,6 +258,14 @@ add_filter( 'rest_request_after_callbacks', function ( $response, $handler, $req
 	if ( $code >= 400 && ! empty( $data['message'] ) ) {
 		$detail['message'] = substr( (string) $data['message'], 0, 300 );
 	}
+	/* A failed app claim: what reference they typed, and whether their email has any booking at all, so the cause can be seen. */
+	if ( '/app/claim' === $short && $code >= 400 ) {
+		$detail['typed_ref'] = substr( (string) $request->get_param( 'ref' ), 0, 24 );
+		$em = sanitize_email( (string) $request->get_param( 'email' ) );
+		if ( is_email( $em ) ) {
+			$detail['email_has_booking'] = (bool) get_posts( array( 'post_type' => 'ewt_booking', 'post_status' => 'any', 'numberposts' => 1, 'fields' => 'ids', 'meta_key' => '_ewt_email', 'meta_value' => $em ) ); // phpcs:ignore WordPress.DB.SlowDBQuery
+		}
+	}
 	foreach ( array( 'school', 'role', 'kind', 'event', 'qty', 'adults', 'children', 'size' ) as $k ) {
 		$v = $request->get_param( $k );
 		if ( null !== $v && is_scalar( $v ) && '' !== $v ) {
