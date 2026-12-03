@@ -146,7 +146,16 @@ add_action( 'rest_api_init', function () {
 			}
 			if ( ! $bid ) {
 				set_transient( $tkey, $tries + 1, HOUR_IN_SECONDS );
-				return new WP_REST_Response( array( 'message' => "We couldn't find that booking. Check the email and the reference in your confirmation email." ), 404 );
+				$why = ew_app_claim_why( (string) $req->get_param( 'email' ), (string) $req->get_param( 'ref' ) );
+				$msg = array(
+					'claim_code' => "That's a code for free tickets, not a booking reference. Claim your tickets at eastwoodfc.com/claimticket with this email, then they'll show here.",
+					'ref_wrong'  => "We found a booking for this email, but not with that reference. The reference is in your confirmation email and looks like EFC-1234.",
+					'ref_other'  => "That reference is for a booking made with a different email. Enter the email you booked with.",
+				);
+				return new WP_REST_Response( array(
+					'message' => $msg[ $why ] ?? "We couldn't find that booking. Check the email and the reference in your confirmation email.",
+					'why'     => $why,
+				), 404 );
 			}
 			$email = (string) get_post_meta( $bid, '_ewt_email', true );
 			// Signed in while claiming: the booking's email joins their account, on every phone.
@@ -192,3 +201,34 @@ add_action( 'rest_api_init', function () {
 		},
 	) );
 } );
+
+/**
+ * Why an app claim found nothing, for the message and the log:
+ * claim_code (they typed a free-ticket code), ref_other (the reference is on
+ * another email's booking), ref_wrong (the email has bookings, the reference
+ * is not one of them) or nothing (neither is known).
+ */
+function ew_app_claim_why( $email, $typed ) {
+	$typed = trim( (string) $typed );
+	$email = sanitize_email( (string) $email );
+	if ( function_exists( 'ew_cc_booking' ) && '' !== $typed && ew_cc_booking( $typed ) ) {
+		return 'claim_code';
+	}
+	if ( function_exists( 'ew_claim_fam' ) && function_exists( 'ew_claim_block_on' ) ) {
+		$page  = get_page_by_path( 'claimticket' );
+		$block = $page ? ew_claim_block_on( $page ) : null;
+		$fam   = $block ? (string) ( $block['atts']['family_code'] ?? '' ) : '';
+		if ( '' !== ew_claim_fam( $fam ) && ew_claim_fam( $typed ) === ew_claim_fam( $fam ) ) {
+			return 'claim_code';
+		}
+	}
+	$ref = strtoupper( preg_replace( '/[^A-Za-z0-9]/', '', $typed ) );
+	$ref = 'EFC-' . preg_replace( '/^EFC/', '', $ref );
+	if ( strlen( $ref ) > 4 && get_posts( array( 'post_type' => 'ewt_booking', 'post_status' => 'any', 'numberposts' => 1, 'fields' => 'ids', 'meta_key' => '_ewt_code', 'meta_value' => $ref ) ) ) { // phpcs:ignore WordPress.DB.SlowDBQuery
+		return 'ref_other';
+	}
+	if ( is_email( $email ) && get_posts( array( 'post_type' => 'ewt_booking', 'post_status' => 'any', 'numberposts' => 1, 'fields' => 'ids', 'meta_key' => '_ewt_email', 'meta_value' => $email ) ) ) { // phpcs:ignore WordPress.DB.SlowDBQuery
+		return 'ref_wrong';
+	}
+	return 'nothing';
+}

@@ -250,7 +250,7 @@ add_filter( 'rest_request_after_callbacks', function ( $response, $handler, $req
 	$names  = ew_log_route_names();
 	$action = $names[ $short ] ?? 'api' . str_replace( '/', '.', $short );
 	$detail = array( 'route' => $short );
-	foreach ( array( 'booking', 'booking_id', 'id', 'ref', 'reference', 'status' ) as $k ) {
+	foreach ( array( 'booking', 'booking_id', 'id', 'ref', 'reference', 'status', 'why' ) as $k ) {
 		if ( isset( $data[ $k ] ) && is_scalar( $data[ $k ] ) ) {
 			$detail[ $k ] = $data[ $k ];
 		}
