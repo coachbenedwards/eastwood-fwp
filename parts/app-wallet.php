@@ -157,9 +157,12 @@ add_action( 'rest_api_init', function () {
 				}
 			}
 			return array(
-				'email'  => $email,
-				'name'   => (string) get_post_meta( $bid, '_ewt_name', true ),
-				'wallet' => ew_wallet_for( $email ),
+				'email'       => $email,
+				'name'        => (string) get_post_meta( $bid, '_ewt_name', true ),
+				'wallet'      => ew_wallet_for( $email ),
+				// Already a supporter under this email: the app asks them to sign in,
+				// never to set a password (Ben, 23 Nov 2026).
+				'has_account' => function_exists( 'ew_claim_has_account' ) ? ew_claim_has_account( $email ) : null,
 			);
 		},
 	) );
