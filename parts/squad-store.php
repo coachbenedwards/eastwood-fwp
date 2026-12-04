@@ -118,6 +118,7 @@ function ew_squad_statuses() {
 		'squad' => 'In the squad',
 		'loan'  => 'On loan',
 		'left'  => 'Left the club',
+		'standin' => 'Stand-in (not on the website)',
 	);
 }
 
@@ -180,7 +181,7 @@ function ew_squad_list() {
 function ew_squad_store_details() {
 	$out = array();
 	foreach ( ew_squad_list() as $row ) {
-		if ( 'left' === ( $row['status'] ?? '' ) ) {
+		if ( in_array( $row['status'] ?? '', array( 'left', 'standin' ), true ) ) {
 			continue;
 		}
 		$out[ $row['name'] ] = array(
@@ -191,11 +192,14 @@ function ew_squad_store_details() {
 	return $out;
 }
 
-/** The names marked as left, for the squad page to leave off. */
+/**
+ * The names the squad page leaves off: players marked as left, and stand-ins,
+ * who are in the managers' sheet, the app and Media Centre OS but not on the website.
+ */
 function ew_squad_store_departed() {
 	$out = array();
 	foreach ( ew_squad_list() as $row ) {
-		if ( 'left' === ( $row['status'] ?? '' ) ) {
+		if ( in_array( $row['status'] ?? '', array( 'left', 'standin' ), true ) ) {
 			$out[] = $row['name'];
 		}
 	}
