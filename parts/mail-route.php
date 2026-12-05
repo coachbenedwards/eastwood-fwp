@@ -347,8 +347,26 @@ function ew_mail_card_text( $m ) {
  * setting here (Settings -> Eastwood FWP -> Emma), pasted by Ben.
  * ------------------------------------------------------------------ */
 
+/*
+ * The alert key is Emma's EMMA_CHAT_SECRET and lives in its own option.
+ * 'ew_emma_key' is a different key: the one Emma uses to READ bookings
+ * (Bookings -> Emma access). 3.159.11 saved both under 'ew_emma_key', so
+ * pasting the alert key here switched off Emma's ticket look-ups (5 Dec 2026).
+ * The first load after the fix moves what was pasted here across once.
+ */
+function ew_emma_alert_key() {
+	return trim( (string) get_option( 'ew_emma_alert_key', '' ) );
+}
+
+add_action( 'init', function () {
+	if ( false === get_option( 'ew_emma_alert_key', false ) ) {
+		$was = trim( (string) get_option( 'ew_emma_key', '' ) );
+		add_option( 'ew_emma_alert_key', $was, '', false );
+	}
+} );
+
 function ew_tell_emma( $text, $memo = '' ) {
-	$key = trim( (string) get_option( 'ew_emma_key', '' ) );
+	$key = ew_emma_alert_key();
 	$url = trim( (string) get_option( 'ew_emma_url', 'https://enabledly.ai/api/agents/emma/update' ) );
 	if ( '' === $key || '' === $url ) {
 		return false;
@@ -367,7 +385,7 @@ add_action( 'ew_fwp_after_settings', function () {
 		update_option( 'ew_emma_url', esc_url_raw( trim( (string) wp_unslash( $_POST['ew_emma_url'] ) ) ) );
 		$k = trim( (string) wp_unslash( $_POST['ew_emma_key'] ?? '' ) );
 		if ( '' !== $k ) {
-			update_option( 'ew_emma_key', sanitize_text_field( $k ), false );
+			update_option( 'ew_emma_alert_key', sanitize_text_field( $k ), false );
 		}
 		echo '<div class="notice notice-success"><p>Emma setting saved.</p></div>';
 	}
@@ -376,7 +394,7 @@ add_action( 'ew_fwp_after_settings', function () {
 	echo '<form method="post">';
 	wp_nonce_field( 'ew_emma_save' );
 	echo '<p><label>Address<br><input type="url" name="ew_emma_url" size="80" value="' . esc_attr( (string) get_option( 'ew_emma_url', 'https://enabledly.ai/api/agents/emma/update' ) ) . '"></label></p>';
-	echo '<p><label>Key ' . ( '' !== (string) get_option( 'ew_emma_key', '' ) ? '(saved; paste a new one to change it)' : '(not set)' ) . '<br><input type="password" name="ew_emma_key" size="60" autocomplete="off" value=""></label></p>';
+	echo '<p><label>Key ' . ( '' !== ew_emma_alert_key() ? '(saved; paste a new one to change it)' : '(not set)' ) . '<br><input type="password" name="ew_emma_key" size="60" autocomplete="off" value=""></label></p>';
 	submit_button( 'Save Emma' );
 	echo '</form>';
 } );
