@@ -22,11 +22,37 @@ function ew_emma_ok( $req ) {
 	return strlen( $key ) >= 24 && '' !== $got && hash_equals( $key, $got );
 }
 
+/**
+ * Paid bookings keep their tickets only as lines ("2 × Adult, 1 × Under 16"),
+ * not as adult and child counts, so the summary was counting them as nobody.
+ * Under 16 / child / kid / junior tickets are children; every other ticket
+ * (adult, concession, student) is an adult.
+ */
+function ew_emma_people( $lines ) {
+	$a = 0;
+	$c = 0;
+	if ( is_string( $lines ) && preg_match_all( '/(\d+)\s*(?:×|x)\s*([^,]+)/iu', $lines, $mm, PREG_SET_ORDER ) ) {
+		foreach ( $mm as $one ) {
+			if ( preg_match( '/under|child|kid|junior/i', $one[2] ) ) {
+				$c += (int) $one[1];
+			} else {
+				$a += (int) $one[1];
+			}
+		}
+	}
+	return array( $a, $c );
+}
+
 function ew_emma_row( $id ) {
 	$m   = function ( $k ) use ( $id ) {
 		return get_post_meta( $id, '_ewt_' . $k, true );
 	};
 	$in  = $m( 'in' );
+	$adults   = (int) $m( 'adults' );
+	$children = (int) $m( 'children' );
+	if ( 0 === $adults + $children && 'halftime' !== (string) $m( 'status' ) ) {
+		list( $adults, $children ) = ew_emma_people( $m( 'lines' ) );
+	}
 	return array(
 		'id'       => (int) $id,
 		'code'     => (string) $m( 'code' ),
@@ -38,8 +64,8 @@ function ew_emma_row( $id ) {
 		'event'    => (string) $m( 'event' ),
 		'page'     => (int) $m( 'page' ),
 		'school'   => (string) $m( 'school' ),
-		'adults'   => (int) $m( 'adults' ),
-		'children' => (int) $m( 'children' ),
+		'adults'   => $adults,
+		'children' => $children,
 		'lines'    => $m( 'lines' ),
 		'total'    => $m( 'total' ),
 		'paid'     => $m( 'paid' ),
