@@ -634,7 +634,7 @@ function ew_hts_vote_defaults() {
 			. "Keaton It Up|Keaton August|Thirty seconds of keepy-ups. Every count live on the big screen.|\n"
 			. "Toby or Not Toby|Toby Moore|Higher or lower with club stats. More goals than Toby this season?|\n"
 			. "Call It, Callum|Callum Chettle|Next corner, next card, next goal. Call it before it happens.|\n"
-			. "Ce’an Is Believing|Ce’an Winn|Two freeze-frames from the first half. Spot what changed.|\n"
+			. "Ce’an Is Believing|Ce’an Wynne|Two freeze-frames from the first half. Spot what changed.|\n"
 			. "Jack in the Box|Jack Duffy|Whack-a-mole with the opposition popping up.|\n"
 			. 'Jamie’s 30-Second Challenge|Jamie Walker|A new challenge every week. Thirty seconds to do it.|',
 	);

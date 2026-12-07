@@ -148,7 +148,7 @@ function ew_squad_seed() {
 		array( 'Toby Moore', 15, 'df' ),
 		array( "Sam O'Rioye", null, '' ),
 		array( 'Jack Duffy', null, '' ),
-		array( "Ce'an Winn", null, '' ),
+		array( "Ce'an Wynne", null, '' ),
 		array( 'Keaton August', null, '' ),
 		array( 'Tom Marshall', 5, 'df' ),
 	);
