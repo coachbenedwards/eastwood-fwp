@@ -65,9 +65,14 @@ function ew_tix_lines( $content ) {
 		}
 		$raw   = preg_replace( '/[^0-9.]/', '', (string) ( $b[1] ?? '' ) );
 		$price = '' === $raw ? 0 : (int) round( (float) $raw * 100 );
+		// A price written as Free (or 0) is a free place: it can be chosen and booked, with no card.
+		$free  = 0 === $price && ( 'free' === strtolower( trim( (string) ( $b[1] ?? '' ) ) ) || '' !== $raw );
 		$out[] = array(
 			'name'  => (string) $b[0],
 			'pence' => $price,
+			'free'  => $free,
+			// The most one booking can take (1 for a sign-up such as the grotto); 0 for no limit.
+			'max'   => max( 0, (int) ( $b[7] ?? 0 ) ),
 			'tag'   => (string) ( $b[2] ?? '' ),
 			'inc'   => array_values( array_filter( array_map( 'trim', explode( ';', (string) ( $b[3] ?? '' ) ) ) ) ),
 			'seats' => max( 1, (int) ( $b[4] ?? 1 ) ),
@@ -232,6 +237,20 @@ function ew_tix_shortcode( $atts, $content = null ) {
 		// Set by a page that sells for more than one event (food tokens);
 		// sent back with the checkout so the server prices the right one.
 		'ev'            => '',
+		// layout="card": the tickets as one white card of rows (the Christmas
+		// Special), to sit in a page's top section beside its heading.
+		// addons and match name line numbers (1, 2 ...) drawn as an add-on row
+		// or as the dark match row with the two crests.
+		'layout'        => '',
+		'addons'        => '',
+		'match'         => '',
+		'home_crest'    => '',
+		'away_crest'    => '',
+		'free_word'     => 'Free',
+		'register'      => 'Register',
+		'registered'    => 'Added',
+		'total_label'   => 'Total',
+		'free_go'       => 'Get my tickets',
 	), $atts, 'eastwood_tickets' );
 
 	// Once the event is over there is nothing to book.
@@ -255,13 +274,22 @@ function ew_tix_shortcode( $atts, $content = null ) {
 	$cap  = (int) $a['cap'];
 	$left = $cap > 0 ? max( 0, $cap - ew_tix_sold( $page ) ) : PHP_INT_MAX;
 
-	$h  = '<section class="ewt" id="tickets" data-page="' . (int) $page . '" data-rest="' . esc_url( rest_url( 'eastwood/v1/tickets/checkout' ) ) . '"';
+	$card = 'card' === $a['layout'];
+	$h  = '<section class="ewt' . ( $card ? ' ewt-cardform' : '' ) . '" id="tickets" data-free="' . esc_attr( $a['free_word'] ) . '" data-free-go="' . esc_attr( $a['free_go'] ) . '" data-page="' . (int) $page . '" data-rest="' . esc_url( rest_url( 'eastwood/v1/tickets/checkout' ) ) . '"';
 	$h .= '' !== $a['ev'] ? ' data-ev="' . esc_attr( $a['ev'] ) . '"' : '';
 	$h .= ' data-pk="' . esc_attr( ew_tix_pk() ) . '" data-off="' . esc_attr( $a['off'] ) . '" data-loading="' . esc_attr( $a['loading'] ) . '" data-need="' . esc_attr( $a['need'] ) . '" data-child-need="' . esc_attr( $a['child_need'] ) . '" data-done="' . esc_attr( $a['upsell_done'] ) . '">';
+	$freeb = ew_tix_free_back( $page );
+	if ( $freeb ) {
+		$app = function_exists( 'ew_tix_inapp' ) ? ew_tix_inapp( (string) $a['app_title'], ew_tix_event_ticket( $a, $freeb ), $freeb ) : '';
+		$h  .= '' !== $app ? '<div class="ewt-after ewt-inapp">' . $app . '</div>' : '<div class="ewt-after"><p class="ewt-thanks">' . esc_html( $a['thanks'] ) . '</p></div>';
+	}
 	if ( $paid ) {
 		$after = function_exists( 'ew_tix_after_pay' ) ? ew_tix_after_pay( $page, $a, sanitize_text_field( wp_unslash( $_GET['ewt_paid'] ) ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
 		$h    .= '' !== $after ? $after : '<p class="ewt-thanks">' . esc_html( $a['thanks'] ) . '</p>';
 	}
+	if ( $card ) {
+		$h .= ew_tix_cardform( $a, $tix, $left );
+	} else {
 	if ( '' !== $a['kicker'] ) {
 		$h .= '<p class="ewt-kick">' . esc_html( $a['kicker'] ) . '</p>';
 	}
@@ -272,11 +300,11 @@ function ew_tix_shortcode( $atts, $content = null ) {
 	$iconed = array_map( 'intval', array_filter( array_map( 'trim', explode( ',', (string) $a['icons'] ) ) ) );
 	$h .= '<div class="ewt-grid ewt-n' . min( 4, count( $tix ) ) . '">';
 	foreach ( $tix as $i => $t ) {
-		$on  = $t['pence'] > 0;
+		$on  = $t['pence'] > 0 || $t['free'];
 		$out  = $on && $left < $t['seats'];
 		$feat = (int) $a['feature'] === $i + 1;
 		$flag = $feat ? (string) $a['banner'] : $t['flag'];
-		$h .= '<div class="ewt-card' . ( $on && ! $out ? '' : ' ewt-off' ) . ( $feat ? ' ewt-feat' : '' ) . ( '' !== $flag ? ' ewt-has-banner' : '' ) . ( ! $feat && '' !== $flag ? ' ewt-flagged' : '' ) . '" data-i="' . (int) $i . '" data-p="' . (int) $t['pence'] . '" data-n="' . esc_attr( $t['name'] ) . '">';
+		$h .= '<div class="ewt-card' . ( $on && ! $out ? '' : ' ewt-off' ) . ( $feat ? ' ewt-feat' : '' ) . ( '' !== $flag ? ' ewt-has-banner' : '' ) . ( ! $feat && '' !== $flag ? ' ewt-flagged' : '' ) . '" data-i="' . (int) $i . '" data-p="' . (int) $t['pence'] . '" data-max="' . (int) $t['max'] . '" data-n="' . esc_attr( $t['name'] ) . '">';
 		if ( '' !== $flag ) {
 			$h .= '<p class="ewt-banner' . ( $feat ? '' : ' ewt-banner-line' ) . '">' . esc_html( $flag ) . '</p>';
 		}
@@ -285,7 +313,7 @@ function ew_tix_shortcode( $atts, $content = null ) {
 		}
 		$h .= '<p class="ewt-tag">' . esc_html( $t['tag'] ) . '</p>';
 		$h .= '<h3 class="ewt-name">' . esc_html( $t['name'] ) . '</h3>';
-		$h .= '<p class="ewt-price">' . esc_html( $on ? ew_tix_money( $t['pence'] ) : $a['tbc'] ) . ( $on && '' !== $a['each'] ? '<small>' . esc_html( $a['each'] ) . '</small>' : '' ) . '</p>';
+		$h .= '<p class="ewt-price">' . esc_html( $t['free'] ? $a['free_word'] : ( $on ? ew_tix_money( $t['pence'] ) : $a['tbc'] ) ) . ( $t['pence'] > 0 && '' !== $a['each'] ? '<small>' . esc_html( $a['each'] ) . '</small>' : '' ) . '</p>';
 		if ( $feat && '' !== trim( $a['bonus'] ) ) {
 			$h .= ew_tix_panel( $a['bonus_head'], $a['bonus'] );
 		} elseif ( '' !== $t['panel'] ) {
@@ -313,6 +341,7 @@ function ew_tix_shortcode( $atts, $content = null ) {
 	if ( '' !== $a['note'] ) {
 		$h .= '<p class="ewt-note">' . esc_html( $a['note'] ) . '</p>';
 	}
+	}
 	$h .= '<div class="ewt-co" hidden><h3 class="ewt-co-title">' . esc_html( $a['co_title'] ) . '</h3><div class="ewt-lines"></div>';
 	$h .= '<form class="ewt-who" novalidate>';
 	if ( '' !== trim( $a['child_label'] ) ) {
@@ -335,11 +364,96 @@ function ew_tix_shortcode( $atts, $content = null ) {
 	$h .= '<label><span>' . esc_html( $a['email_label'] ) . '</span><input type="email" name="email" autocomplete="email" required></label>';
 	$h .= '<button type="submit" class="ewt-go">' . esc_html( $a['continue'] ) . '</button></form>';
 	$h .= '<div class="ewt-mount"></div><p class="ewt-msg"></p></div>';
-	$h .= '<div class="ewt-bar"><div class="ewt-bar-in"><span class="ewt-bar-lines"></span><span class="ewt-bar-tot">£0</span><button type="button" class="ewt-go">' . esc_html( $a['checkout'] ) . '</button></div></div>';
+	$h .= '<div class="ewt-bar' . ( $card ? ' ewt-bar-card' : '' ) . '"><div class="ewt-bar-in"><span class="ewt-bar-lines"></span><span class="ewt-bar-tot">£0</span><button type="button" class="ewt-go">' . esc_html( $a['checkout'] ) . '</button></div></div>';
 	$h .= '</section>';
 	return $h;
 }
 add_shortcode( 'eastwood_tickets', 'ew_tix_shortcode' );
+
+/** The line numbers (1, 2 ...) written in a field such as addons="2,3", as indexes. */
+function ew_tix_nums( $raw ) {
+	return array_map( function ( $n ) {
+		return (int) $n - 1;
+	}, array_filter( array_map( 'trim', explode( ',', (string) $raw ) ), 'is_numeric' ) );
+}
+
+/** The tickets drawn as one white card of rows (layout="card"). */
+function ew_tix_cardform( $a, $tix, $left ) {
+	$adds  = ew_tix_nums( $a['addons'] );
+	$match = ew_tix_nums( $a['match'] );
+	$qty   = '<div class="ewt-qty"><button type="button" data-d="-1" aria-label="One fewer">−</button><span>0</span><button type="button" data-d="1" aria-label="One more">+</button></div>';
+	$rows  = '';
+	$mrows = '';
+	foreach ( $tix as $i => $t ) {
+		$on   = $t['pence'] > 0 || $t['free'];
+		$out  = $on && $left < $t['seats'];
+		$add  = in_array( $i, $adds, true );
+		$isM  = in_array( $i, $match, true );
+		$cls  = 'ewt-card ewt-cf-row' . ( $add ? ' ewt-cf-add' : '' ) . ( $isM ? ' ewt-cf-match' : '' ) . ( $on && ! $out ? '' : ' ewt-off' );
+		$r    = '<div class="' . $cls . '" data-i="' . (int) $i . '" data-p="' . (int) $t['pence'] . '" data-max="' . (int) $t['max'] . '" data-n="' . esc_attr( $t['name'] ) . '">';
+		if ( $isM ) {
+			foreach ( array( $a['home_crest'], '', $a['away_crest'] ) as $k => $src ) {
+				if ( 1 === $k ) {
+					$r .= '<span class="ewt-cf-v">V</span>';
+				} elseif ( '' !== $src ) {
+					$r .= '<img class="ewt-cf-crest" src="' . esc_url( $src ) . '" alt="" loading="lazy">';
+				}
+			}
+		}
+		$r .= '<div class="ewt-cf-txt">';
+		if ( '' !== $t['tag'] ) {
+			$r .= '<p class="ewt-cf-tag">' . esc_html( $t['tag'] ) . '</p>';
+		}
+		$r .= '<p class="ewt-cf-name">' . ( $add ? '<span>+ </span>' : '' ) . esc_html( $t['name'] ) . '</p></div><div class="ewt-cf-act">';
+		if ( ! $add ) {
+			$r .= '<p class="ewt-cf-price">' . esc_html( $t['free'] ? $a['free_word'] : ( $t['pence'] > 0 ? ew_tix_money( $t['pence'] ) : $a['tbc'] ) ) . '</p>';
+		}
+		if ( $out ) {
+			$r .= '<p class="ewt-cf-soon">' . esc_html( $a['soldout'] ) . '</p>';
+		} elseif ( ! $on ) {
+			$r .= '<p class="ewt-cf-soon">' . esc_html( $a['soon'] ) . '</p>';
+		} elseif ( 1 === $t['max'] ) {
+			$r .= '<button type="button" class="ewt-reg" data-off="' . esc_attr( $a['register'] ) . '" data-on="' . esc_attr( $a['registered'] ) . '">' . esc_html( $a['register'] ) . '</button>';
+		} else {
+			$r .= $qty;
+		}
+		$r .= '</div></div>';
+		if ( $isM ) {
+			$mrows .= $r;
+		} else {
+			$rows .= $r;
+		}
+	}
+	$h  = '<div class="ewt-cf">';
+	if ( '' !== $a['title'] ) {
+		$h .= '<p class="ewt-cf-tab">' . esc_html( $a['title'] ) . '</p>';
+	}
+	$h .= '' !== $rows ? '<div class="ewt-cf-rows">' . $rows . '</div>' : '';
+	$h .= $mrows;
+	$h .= '<div class="ewt-cf-tot"><p>' . esc_html( $a['total_label'] ) . '</p><p class="ewt-cf-sum">£0.00</p></div>';
+	$h .= '<button type="button" class="ewt-open" disabled>' . esc_html( $a['checkout'] ) . '</button>';
+	if ( '' !== $a['note'] ) {
+		$h .= '<p class="ewt-cf-note">' . esc_html( $a['note'] ) . '</p>';
+	}
+	$h .= '</div>';
+	return $h;
+}
+
+/**
+ * A free booking coming back to its page (?ewt_free=<id>.<key>): the
+ * booking, if the key is its own and it was made on this page.
+ */
+function ew_tix_free_back( $page ) {
+	$raw = isset( $_GET['ewt_free'] ) ? sanitize_text_field( wp_unslash( $_GET['ewt_free'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+	if ( ! preg_match( '/^(\d+)\.([A-Za-z0-9_-]+)$/', $raw, $m ) || ! function_exists( 'ew_booking_key' ) ) {
+		return 0;
+	}
+	$bid = (int) $m[1];
+	if ( 'ewt_booking' !== get_post_type( $bid ) || (int) get_post_meta( $bid, '_ewt_page', true ) !== (int) $page ) {
+		return 0;
+	}
+	return hash_equals( (string) ew_booking_key( $bid ), $m[2] ) ? $bid : 0;
+}
 
 /* --- Checkout --------------------------------------------------------- */
 
@@ -384,10 +498,7 @@ add_action( 'rest_api_init', function () {
 		'methods'             => 'POST',
 		'permission_callback' => '__return_true',
 		'callback'            => function ( $req ) {
-			$sk = ew_tix_sk();
-			if ( '' === $sk ) {
-				return new WP_Error( 'ewt_off', 'Payments are not switched on.', array( 'status' => 503 ) );
-			}
+			$sk   = ew_tix_sk();
 			$post = get_post( (int) $req->get_param( 'page' ) );
 			if ( ! $post || 'publish' !== $post->post_status ) {
 				return new WP_Error( 'ewt_page', 'No such event.', array( 'status' => 404 ) );
@@ -450,13 +561,20 @@ add_action( 'rest_api_init', function () {
 			foreach ( (array) $req->get_param( 'items' ) as $i => $qty ) {
 				$i   = (int) $i;
 				$qty = max( 0, min( 50, (int) $qty ) );
-				if ( ! $qty || empty( $tix[ $i ] ) || $tix[ $i ]['pence'] <= 0 ) {
+				if ( ! $qty || empty( $tix[ $i ] ) || ( $tix[ $i ]['pence'] <= 0 && empty( $tix[ $i ]['free'] ) ) ) {
 					continue;
+				}
+				if ( $tix[ $i ]['max'] > 0 ) {
+					$qty = min( $qty, $tix[ $i ]['max'] );
 				}
 				$count += $qty;
 				$seats += $qty * $tix[ $i ]['seats'];
 				$total += $qty * $tix[ $i ]['pence'];
 				$said[] = $qty . ' × ' . $tix[ $i ]['name'];
+				// A free place is in the booking but is not a line on the card payment.
+				if ( $tix[ $i ]['pence'] <= 0 ) {
+					continue;
+				}
 				$body[ "line_items[$k][quantity]" ]                          = (string) $qty;
 				$body[ "line_items[$k][price_data][currency]" ]              = 'gbp';
 				$body[ "line_items[$k][price_data][unit_amount]" ]           = (string) $tix[ $i ]['pence'];
@@ -472,6 +590,9 @@ add_action( 'rest_api_init', function () {
 			}
 			if ( ! $count || $count > 100 ) {
 				return new WP_Error( 'ewt_qty', 'Choose between 1 and 100 tickets.', array( 'status' => 400 ) );
+			}
+			if ( $total > 0 && '' === $sk ) {
+				return new WP_Error( 'ewt_off', 'Payments are not switched on.', array( 'status' => 503 ) );
 			}
 			$cap = (int) ( $block['fields']['cap'] ?? 0 );
 			if ( $cap > 0 ) {
@@ -499,6 +620,22 @@ add_action( 'rest_api_init', function () {
 			}
 			if ( $bid ) {
 				do_action( 'ew_tix_started', (int) $bid, $block, $ev, $req );
+			}
+			// Nothing to pay (only free places chosen): the booking is made here,
+			// with no card, and the page shows the tickets in the app.
+			if ( $total <= 0 ) {
+				if ( ! $bid ) {
+					return new WP_Error( 'ewt_save', 'Could not save the booking. Please try again.', array( 'status' => 500 ) );
+				}
+				update_post_meta( $bid, '_ewt_status', 'claimed' );
+				update_post_meta( $bid, '_ewt_seats', $seats );
+				// Its email is the sign-up one ("You're in"), not the paid one with a receipt.
+				update_post_meta( $bid, '_ewt_kind', 'signup' );
+				ew_tix_crm( $hook, $bid, 'claimed' );
+				return array(
+					'free' => true,
+					'url'  => add_query_arg( 'ewt_free', $bid . '.' . ew_tix_key( $bid ), get_permalink( $post ) ) . '#tickets',
+				);
 			}
 			$cus  = function_exists( 'ew_tix_stripe' ) ? ew_tix_stripe( 'POST', 'customers', array(
 				'name'              => $name,
@@ -639,6 +776,56 @@ function ew_tix_css() {
 .ewt-go{background:var(--ewt-cream);color:#1b140f;border:0;font-family:Anton,Impact,sans-serif;text-transform:uppercase;letter-spacing:.06em;font-size:18px;padding:15px 34px;cursor:pointer}
 .ewt-go:hover{background:#f3e6c8}
 @media(max-width:900px){.ewt-card.ewt-feat{transform:none;margin-top:10px}.ewt-grid,.ewt-grid.ewt-n2,.ewt-grid.ewt-n4{grid-template-columns:1fr}.ewt-bar-lines{display:none}.ewt-bar-in{justify-content:space-between}}
+.ewt-go:disabled,.ewt-open:disabled{opacity:.45;cursor:default}
+/* layout="card": one white card of rows (the Christmas Special top section) */
+.ewt.ewt-cardform{max-width:none;margin:0;padding:16px 0 0;color:#222;font-family:Montserrat,'Instrument Sans',system-ui,sans-serif}
+.ewt-cardform p{margin:0}
+.ewt-cf{background:#fff;padding:26px 24px 22px;outline:3px solid #222;position:relative;text-align:left}
+.ewt-cardform .ewt-cf-tab{position:absolute;left:18px;top:-15px;background:#222;color:#fff;font-weight:700;font-size:12px;letter-spacing:.2em;text-transform:uppercase;padding:6px 12px;transform:rotate(-2deg)}
+.ewt-cf-rows{border-top:2px solid #222}
+.ewt-cardform .ewt-cf-row{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;margin:0;background:none;border:0;border-bottom:1.5px dashed #222;border-radius:0;box-shadow:none;transform:none;color:#222}
+.ewt-cardform .ewt-cf-row.ewt-cf-add{padding-left:18px;border-bottom-style:dotted}
+.ewt-cf-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ewt-cardform .ewt-cf-tag{font-weight:700;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:#E00000}
+.ewt-cardform .ewt-cf-name{font-family:Anton,Impact,sans-serif;font-weight:400;text-transform:uppercase;font-size:21px;line-height:1;color:#222}
+.ewt-cardform .ewt-cf-add .ewt-cf-name{font-size:17px}
+.ewt-cf-name span{color:#E00000}
+.ewt-cf-act{display:flex;align-items:center;gap:10px;flex:none}
+.ewt-cardform .ewt-cf-price{font-family:Anton,Impact,sans-serif;text-transform:uppercase;font-size:18px;color:#222;white-space:nowrap}
+.ewt-cardform .ewt-cf-soon{font-weight:700;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#888}
+.ewt-cardform .ewt-qty{display:flex;align-items:center;border:2px solid #222;height:auto;justify-content:flex-start}
+.ewt-cardform .ewt-qty button,.ewt-cardform .ewt-qty span{width:36px;height:36px;display:flex;align-items:center;justify-content:center;font-family:Anton,Impact,sans-serif;font-size:20px;color:#222;background:none;border:0;padding:0;cursor:pointer}
+.ewt-cardform .ewt-qty span{border-left:2px solid #222;border-right:2px solid #222;cursor:default}
+.ewt-cardform .ewt-qty button:hover{background:#f1f1f1}
+.ewt-reg{font-family:inherit;font-weight:700;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#222;background:#fff;border:2px solid #222;padding:5px 9px;white-space:nowrap;cursor:pointer;border-radius:0}
+.ewt-card.ewt-sel .ewt-reg{background:#222;color:#fff}
+.ewt-cardform .ewt-cf-match{flex-wrap:wrap;gap:8px 10px;border:2px solid #222;background:#222;padding:10px 12px;margin-top:12px;justify-content:flex-start}
+.ewt-cf-match .ewt-cf-txt{flex:1;min-width:120px}
+.ewt-cf-crest{width:36px;height:36px;object-fit:contain}
+.ewt-cf-v{font-family:Anton,Impact,sans-serif;font-size:14px;color:#9a9aa3}
+.ewt-cardform .ewt-cf-match .ewt-cf-tag{color:#ff6b6b}
+.ewt-cardform .ewt-cf-match .ewt-cf-name,.ewt-cardform .ewt-cf-match .ewt-cf-price{color:#fff;font-size:20px}
+.ewt-cardform .ewt-cf-match .ewt-qty{border-color:#fff}
+.ewt-cardform .ewt-cf-match .ewt-qty button,.ewt-cardform .ewt-cf-match .ewt-qty span{width:30px;height:30px;font-size:18px;color:#fff}
+.ewt-cardform .ewt-cf-match .ewt-qty span{border-color:#fff}
+.ewt-cardform .ewt-cf-match .ewt-qty button:hover{background:rgba(255,255,255,.12)}
+.ewt-cf-tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:14px}
+.ewt-cf-tot p:first-child{font-weight:700;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#222}
+.ewt-cardform .ewt-cf-sum{font-family:Anton,Impact,sans-serif;font-size:24px;color:#222}
+.ewt-open{display:block;width:100%;height:54px;margin-top:10px;background:#E00000;color:#fff;border:0;border-radius:0;font-family:Anton,Impact,sans-serif;font-size:24px;text-transform:uppercase;cursor:pointer}
+.ewt-open:not(:disabled):hover{background:#c40000}
+.ewt-cardform .ewt-cf-note{margin-top:8px;font-size:12px;font-weight:700;color:#222}
+.ewt-bar.ewt-bar-card{display:none}
+.ewt-cardform .ewt-co{background:#fff;outline:3px solid #222;padding:22px 24px;margin-top:18px;border:0;color:#222}
+.ewt-cardform .ewt-co-title{color:#222;font-size:24px}
+.ewt-cardform .ewt-lines div{border-color:#ddd;color:#222;font-size:15px}
+.ewt-cardform .ewt-lines div.ewt-t{color:#222}
+.ewt-cardform .ewt-who{margin:0;max-width:none}
+.ewt-cardform .ewt-who label span{color:#555}
+.ewt-cardform .ewt-who input{background:#fff;border:2px solid #222;color:#222;box-sizing:border-box}
+.ewt-cardform .ewt-who .ewt-go{justify-self:stretch;background:#E00000;color:#fff;font-size:22px}
+.ewt-cardform .ewt-msg{color:#222}
+.ewt-cardform .ewt-after{margin:0 0 18px}
 CSS;
 }
 
@@ -655,26 +842,40 @@ function ewStripeCheckout(stripe, opts){
   document.querySelectorAll('.ewt').forEach(function(root){
     var q={}, cards=root.querySelectorAll('.ewt-card'), bar=root.querySelector('.ewt-bar'), co=root.querySelector('.ewt-co'), mount=root.querySelector('.ewt-mount'), msg=root.querySelector('.ewt-msg'), checkout=null;
     document.body.appendChild(bar);
+    var tot=0, any=0;
     function money(p){return '£'+(p%100?(p/100).toFixed(2):(p/100).toLocaleString('en-GB'));}
+    function each(p){return p>0?money(p):(root.dataset.free||money(0));}
     function render(){
-      var tot=0, lines=[];
-      cards.forEach(function(c){var i=c.dataset.i,n=q[i]||0,s=c.querySelector('.ewt-qty span');if(s)s.textContent=n;c.classList.toggle('ewt-sel',n>0);if(n){tot+=n*(+c.dataset.p);lines.push([n,c.dataset.n,n*(+c.dataset.p)]);}});
-      bar.classList.toggle('ewt-on',tot>0);
+      tot=0; any=0; var lines=[];
+      cards.forEach(function(c){var i=c.dataset.i,n=q[i]||0,s=c.querySelector('.ewt-qty span'),r=c.querySelector('.ewt-reg');if(s)s.textContent=n;if(r)r.textContent=n?r.dataset.on:r.dataset.off;c.classList.toggle('ewt-sel',n>0);if(n){any+=n;tot+=n*(+c.dataset.p);lines.push([n,c.dataset.n,n*(+c.dataset.p)]);}});
+      bar.classList.toggle('ewt-on',any>0);
       bar.querySelector('.ewt-bar-tot').textContent=money(tot);
       bar.querySelector('.ewt-bar-lines').textContent=lines.map(function(l){return l[0]+' × '+l[1];}).join(' · ');
-      root.querySelector('.ewt-lines').innerHTML=lines.map(function(l){return '<div><span>'+l[0]+' × '+l[1].replace(/</g,'&lt;')+'</span><span>'+money(l[2])+'</span></div>';}).join('')+(tot?'<div class="ewt-t"><span></span><span>'+money(tot)+'</span></div>':'');
+      root.querySelectorAll('.ewt-cf-sum').forEach(function(e){e.textContent='£'+(tot/100).toFixed(2);});
+      root.querySelectorAll('.ewt-open').forEach(function(b){b.disabled=!any;});
+      root.querySelector('.ewt-lines').innerHTML=lines.map(function(l){return '<div><span>'+l[0]+' × '+l[1].replace(/</g,'&lt;')+'</span><span>'+each(l[2])+'</span></div>';}).join('')+(any?'<div class="ewt-t"><span></span><span>'+money(tot)+'</span></div>':'');
       if(checkout){checkout.destroy();checkout=null;mount.innerHTML='';co.hidden=true;}
     }
-    root.addEventListener('click',function(e){var b=e.target.closest('.ewt-qty button');if(!b)return;var i=b.closest('.ewt-card').dataset.i;q[i]=Math.max(0,Math.min(50,(q[i]||0)+(+b.dataset.d)));render();});
+    function most(c){return +c.dataset.max||50;}
+    root.addEventListener('click',function(e){
+      var g=e.target.closest('.ewt-reg');
+      if(g){var gc=g.closest('.ewt-card'),gi=gc.dataset.i;q[gi]=q[gi]?0:1;render();return;}
+      var b=e.target.closest('.ewt-qty button');if(!b)return;var c=b.closest('.ewt-card'),i=c.dataset.i;q[i]=Math.max(0,Math.min(most(c),(q[i]||0)+(+b.dataset.d)));render();
+    });
     var who=root.querySelector('.ewt-who');
-    bar.querySelector('.ewt-go').addEventListener('click',function(){
+    var goBtn=who.querySelector('.ewt-go'), goWord=goBtn?goBtn.textContent:'';
+    function openCo(){
+      if(!any)return;
       co.hidden=false; co.scrollIntoView({behavior:'smooth',block:'start'});
-      if(!root.dataset.pk||!window.Stripe){msg.textContent=root.dataset.off;who.hidden=true;return;}
+      if(goBtn)goBtn.textContent=(tot>0||!root.dataset.freeGo)?goWord:root.dataset.freeGo;
+      if(tot>0&&(!root.dataset.pk||!window.Stripe)){msg.textContent=root.dataset.off;who.hidden=true;return;}
       if(checkout)return;
       who.hidden=false; msg.textContent='';
       bar.classList.remove('ewt-on');
       var f=who.querySelector('input[name=child]')||who.querySelector('[name="kids[]"]')||who.querySelector('input[name=email]'); if(f&&!f.value)setTimeout(function(){f.focus({preventScroll:true});},400);
-    });
+    }
+    bar.querySelector('.ewt-go').addEventListener('click',openCo);
+    root.querySelectorAll('.ewt-open').forEach(function(b){b.addEventListener('click',openCo);});
     var kids=who.querySelector('.ewt-kids');
     if(kids){
       var rows=kids.querySelector('.ewt-kidRows'), addBtn=kids.querySelector('.ewt-kidAdd');
@@ -706,6 +907,12 @@ function ewStripeCheckout(stripe, opts){
       if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){msg.textContent=root.dataset.need;return;}
       if(checkout)return;
       msg.textContent=root.dataset.loading;
+      if(tot<=0){
+        fetch(root.dataset.rest,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({page:+root.dataset.page,ev:root.dataset.ev||'',items:q,name:name,child:child,kids:kidList,email:email,r:window.ewR||''})})
+          .then(function(r){return r.json();}).then(function(j){if(!j.url)throw new Error(j.message||'');window.location.href=j.url;})
+          .catch(function(err){msg.textContent=(err&&err.message)||root.dataset.off;});
+        return;
+      }
       var stripe=window.Stripe(root.dataset.pk);
       ewStripeCheckout(stripe,{fetchClientSecret:function(){
         return fetch(root.dataset.rest,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({page:+root.dataset.page,ev:root.dataset.ev||'',items:q,name:name,child:child,kids:kidList,email:email,r:window.ewR||''})})
