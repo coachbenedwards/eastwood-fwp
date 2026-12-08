@@ -251,6 +251,24 @@ function ew_tix_shortcode( $atts, $content = null ) {
 		'registered'    => 'Added',
 		'total_label'   => 'Total',
 		'free_go'       => 'Get my tickets',
+		// The card layout's steps. family names the family ticket's line:
+		// add-ons need it. Then the email in the same card, then who's coming.
+		'family'        => '',
+		'need_family'   => '',
+		'card_go'       => 'Continue',
+		'kids_title'    => "Who's coming?",
+		'kids_sub'      => '',
+		'kids_child'    => 'Child',
+		'kids_name'     => 'First name',
+		'kids_dob'      => 'Date of birth',
+		'kids_pick'     => 'Pick one or both',
+		'kids_add'      => '+ Add a child',
+		'kids_max'      => '6',
+		'kids_need'     => 'Please add each child and tick what they are doing.',
+		'enq_title'     => '',
+		'enq_text'      => '',
+		'enq_button'    => '',
+		'enq_url'       => '',
 	), $atts, 'eastwood_tickets' );
 
 	// Once the event is over there is nothing to book.
@@ -370,6 +388,65 @@ function ew_tix_shortcode( $atts, $content = null ) {
 }
 add_shortcode( 'eastwood_tickets', 'ew_tix_shortcode' );
 
+/**
+ * The card layout's rules on a checkout: an add-on needs the family ticket
+ * (field family, its line number), and each add-on is booked for the
+ * children ticked for it (sent as children: name, dob, picks). Returns null
+ * for a block that is not the card layout or names no family ticket.
+ */
+function ew_tix_card_rules( $block, $tix, $items, $req ) {
+	$f = $block['fields'];
+	if ( 'card' !== (string) ( $f['layout'] ?? '' ) || '' === trim( (string) ( $f['family'] ?? '' ) ) ) {
+		return null;
+	}
+	$fam    = ew_tix_nums( $f['family'] );
+	$fam    = $fam ? $fam[0] : -1;
+	$addons = ew_tix_nums( $f['addons'] ?? '' );
+	$famq   = max( 0, (int) ( $items[ $fam ] ?? 0 ) );
+	$want   = array();
+	foreach ( $addons as $i ) {
+		if ( (int) ( $items[ $i ] ?? 0 ) > 0 ) {
+			$want[] = $i;
+		}
+		$items[ $i ] = 0;
+	}
+	if ( $want && ! $famq ) {
+		return new WP_Error( 'ewt_family', (string) ( $f['need_family'] ?? 'Add a family ticket first.' ), array( 'status' => 400 ) );
+	}
+	$max      = max( 1, (int) ( $f['kids_max'] ?? 6 ) ) * max( 1, $famq );
+	$children = array();
+	$names    = array();
+	foreach ( (array) $req->get_param( 'children' ) as $c ) {
+		$c    = (array) $c;
+		$name = trim( sanitize_text_field( (string) ( $c['name'] ?? '' ) ) );
+		if ( '' === $name ) {
+			continue;
+		}
+		$name = function_exists( 'ew_person_name' ) ? ew_person_name( mb_substr( $name, 0, 60 ) ) : mb_substr( $name, 0, 60 );
+		$dob  = (string) ( $c['dob'] ?? '' );
+		if ( ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $dob, $m ) || ! checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) || (int) $m[1] < 2000 || $dob > current_time( 'Y-m-d' ) ) {
+			$dob = '';
+		}
+		$picks = array();
+		foreach ( (array) ( $c['picks'] ?? array() ) as $p ) {
+			$p = (int) $p;
+			if ( in_array( $p, $want, true ) ) {
+				$picks[]          = $tix[ $p ]['name'];
+				$names[ $p ][]    = $name;
+				$items[ $p ]      = (int) ( $items[ $p ] ?? 0 ) + 1;
+			}
+		}
+		$children[] = array( 'name' => $name, 'dob' => $dob, 'picks' => $picks );
+		if ( count( $children ) >= $max ) {
+			break;
+		}
+	}
+	if ( $want && ! $names ) {
+		return new WP_Error( 'ewt_kids', (string) ( $f['kids_need'] ?? 'Please add each child and tick what they are doing.' ), array( 'status' => 400 ) );
+	}
+	return array( 'items' => $items, 'addons' => $addons, 'children' => $children, 'names' => $names );
+}
+
 /** The line numbers (1, 2 ...) written in a field such as addons="2,3", as indexes. */
 function ew_tix_nums( $raw ) {
 	return array_map( function ( $n ) {
@@ -381,6 +458,7 @@ function ew_tix_nums( $raw ) {
 function ew_tix_cardform( $a, $tix, $left ) {
 	$adds  = ew_tix_nums( $a['addons'] );
 	$match = ew_tix_nums( $a['match'] );
+	$fam   = ew_tix_nums( $a['family'] );
 	$qty   = '<div class="ewt-qty"><button type="button" data-d="-1" aria-label="One fewer">−</button><span>0</span><button type="button" data-d="1" aria-label="One more">+</button></div>';
 	$rows  = '';
 	$mrows = '';
@@ -389,7 +467,8 @@ function ew_tix_cardform( $a, $tix, $left ) {
 		$out  = $on && $left < $t['seats'];
 		$add  = in_array( $i, $adds, true );
 		$isM  = in_array( $i, $match, true );
-		$cls  = 'ewt-card ewt-cf-row' . ( $add ? ' ewt-cf-add' : '' ) . ( $isM ? ' ewt-cf-match' : '' ) . ( $on && ! $out ? '' : ' ewt-off' );
+		$isF  = in_array( $i, $fam, true );
+		$cls  = 'ewt-card ewt-cf-row' . ( $add ? ' ewt-cf-add' : '' ) . ( $isM ? ' ewt-cf-match' : '' ) . ( $isF ? ' ewt-cf-fam' : '' ) . ( $on && ! $out ? '' : ' ewt-off' );
 		$r    = '<div class="' . $cls . '" data-i="' . (int) $i . '" data-p="' . (int) $t['pence'] . '" data-max="' . (int) $t['max'] . '" data-n="' . esc_attr( $t['name'] ) . '">';
 		if ( $isM ) {
 			foreach ( array( $a['home_crest'], '', $a['away_crest'] ) as $k => $src ) {
@@ -405,36 +484,85 @@ function ew_tix_cardform( $a, $tix, $left ) {
 			$r .= '<p class="ewt-cf-tag">' . esc_html( $t['tag'] ) . '</p>';
 		}
 		$r .= '<p class="ewt-cf-name">' . ( $add ? '<span>+ </span>' : '' ) . esc_html( $t['name'] ) . '</p></div><div class="ewt-cf-act">';
-		if ( ! $add ) {
-			$r .= '<p class="ewt-cf-price">' . esc_html( $t['free'] ? $a['free_word'] : ( $t['pence'] > 0 ? ew_tix_money( $t['pence'] ) : $a['tbc'] ) ) . '</p>';
+		if ( $isM && $t['free'] ) {
+			$r .= '<p class="ewt-cf-stamp">' . esc_html( $a['free_word'] ) . '</p>';
+		} elseif ( ! $add ) {
+			$r .= '<p class="ewt-cf-price">' . esc_html( $t['free'] ? $a['free_word'] : ( $t['pence'] > 0 ? ew_tix_money( $t['pence'] ) : $a['tbc'] ) ) . ( $t['pence'] > 0 && '' !== $a['each'] ? '<small>' . esc_html( $a['each'] ) . '</small>' : '' ) . '</p>';
 		}
 		if ( $out ) {
 			$r .= '<p class="ewt-cf-soon">' . esc_html( $a['soldout'] ) . '</p>';
 		} elseif ( ! $on ) {
 			$r .= '<p class="ewt-cf-soon">' . esc_html( $a['soon'] ) . '</p>';
-		} elseif ( 1 === $t['max'] ) {
+		} elseif ( $add || 1 === $t['max'] ) {
 			$r .= '<button type="button" class="ewt-reg" data-off="' . esc_attr( $a['register'] ) . '" data-on="' . esc_attr( $a['registered'] ) . '">' . esc_html( $a['register'] ) . '</button>';
 		} else {
 			$r .= $qty;
 		}
 		$r .= '</div></div>';
+		if ( $add && '' !== $a['need_family'] ) {
+			$r .= '<p class="ewt-cf-need" hidden>' . esc_html( $a['need_family'] ) . '</p>';
+		}
 		if ( $isM ) {
 			$mrows .= $r;
 		} else {
 			$rows .= $r;
 		}
 	}
-	$h  = '<div class="ewt-cf">';
+	$h  = '<div class="ewt-cf" data-family="' . esc_attr( $fam ? $fam[0] : '' ) . '" data-match="' . esc_attr( $match ? $match[0] : '' ) . '" data-addons="' . esc_attr( implode( ',', $adds ) ) . '">';
 	if ( '' !== $a['title'] ) {
 		$h .= '<p class="ewt-cf-tab">' . esc_html( $a['title'] ) . '</p>';
 	}
+	// Step one: the tickets, then the email opening in the same card.
+	$h .= '<div class="ewt-cf-s1">' . $mrows;
 	$h .= '' !== $rows ? '<div class="ewt-cf-rows">' . $rows . '</div>' : '';
-	$h .= $mrows;
 	$h .= '<div class="ewt-cf-tot"><p>' . esc_html( $a['total_label'] ) . '</p><p class="ewt-cf-sum">£0.00</p></div>';
+	$h .= '<div class="ewt-cf-email" hidden><label><span>' . esc_html( $a['email_label'] ) . '</span><input type="email" name="email" autocomplete="email"></label></div>';
 	$h .= '<button type="button" class="ewt-open" disabled>' . esc_html( $a['checkout'] ) . '</button>';
 	if ( '' !== $a['note'] ) {
 		$h .= '<p class="ewt-cf-note">' . esc_html( $a['note'] ) . '</p>';
 	}
+	$h .= '</div>';
+	// Step two: who's coming, shown only when an add-on was registered.
+	if ( $adds ) {
+		$months = '';
+		for ( $m = 1; $m <= 12; $m++ ) {
+			$months .= '<option value="' . $m . '">' . esc_html( date_i18n( 'F', mktime( 0, 0, 0, $m, 1, 2000 ) ) ) . '</option>';
+		}
+		$days = '';
+		for ( $d = 1; $d <= 31; $d++ ) {
+			$days .= '<option value="' . $d . '">' . $d . '</option>';
+		}
+		$years = '';
+		$now   = (int) current_time( 'Y' );
+		for ( $y = $now; $y >= $now - 18; $y-- ) {
+			$years .= '<option value="' . $y . '">' . $y . '</option>';
+		}
+		$picks = '';
+		foreach ( $adds as $i ) {
+			if ( ! empty( $tix[ $i ] ) ) {
+				$picks .= '<button type="button" class="ewt-kid-pick" data-i="' . (int) $i . '"><i>+</i>' . esc_html( $tix[ $i ]['name'] ) . '</button>';
+			}
+		}
+		$kid  = '<div class="ewt-kid"><p class="ewt-kid-lab">' . esc_html( $a['kids_child'] ) . ' <b></b></p>';
+		$kid .= '<input type="text" class="ewt-kid-name" maxlength="60" autocomplete="off" placeholder="' . esc_attr( $a['kids_name'] ) . '">';
+		$kid .= '<div class="ewt-kid-dob"><span>' . esc_html( $a['kids_dob'] ) . '</span><select class="ewt-kid-d"><option value="">Day</option>' . $days . '</select><select class="ewt-kid-m"><option value="">Month</option>' . $months . '</select><select class="ewt-kid-y"><option value="">Year</option>' . $years . '</select></div>';
+		$kid .= '<p class="ewt-kid-lab ewt-kid-picklab">' . esc_html( $a['kids_pick'] ) . '</p><div class="ewt-kid-picks">' . $picks . '</div></div>';
+		$h .= '<div class="ewt-cf-s2" hidden data-max="' . (int) $a['kids_max'] . '" data-need="' . esc_attr( $a['kids_need'] ) . '">';
+		$h .= '<h3 class="ewt-cf-h">' . esc_html( $a['kids_title'] ) . '</h3>';
+		if ( '' !== $a['kids_sub'] ) {
+			$h .= '<p class="ewt-cf-sub">' . esc_html( $a['kids_sub'] ) . '</p>';
+		}
+		$h .= '<template class="ewt-kid-tpl">' . $kid . '</template><div class="ewt-kids-list"></div>';
+		$h .= '<button type="button" class="ewt-kid-add">' . esc_html( $a['kids_add'] ) . '</button>';
+		if ( '' !== $a['enq_title'] ) {
+			$h .= '<div class="ewt-enq" hidden><p class="ewt-enq-t">' . esc_html( $a['enq_title'] ) . '</p>';
+			$h .= '' !== $a['enq_text'] ? '<p class="ewt-enq-s">' . esc_html( $a['enq_text'] ) . '</p>' : '';
+			$h .= '' !== $a['enq_button'] && '' !== $a['enq_url'] ? '<a class="ewt-enq-b" href="' . esc_url( $a['enq_url'] ) . '">' . esc_html( $a['enq_button'] ) . '</a>' : '';
+			$h .= '</div>';
+		}
+		$h .= '<button type="button" class="ewt-open ewt-cf-go2">' . esc_html( $a['card_go'] ) . '</button></div>';
+	}
+	$h .= '<div class="ewt-cf-pay" hidden><div class="ewt-mount"></div></div><p class="ewt-cf-msg"></p>';
 	$h .= '</div>';
 	return $h;
 }
@@ -494,6 +622,45 @@ function ew_tix_block_on( $post, $ev = '' ) {
 }
 
 add_action( 'rest_api_init', function () {
+	/* Step one of the card layout: the email on its own, saved as a started booking. */
+	register_rest_route( 'eastwood/v1', '/tickets/start', array(
+		'methods'             => 'POST',
+		'permission_callback' => '__return_true',
+		'callback'            => function ( $req ) {
+			$post = get_post( (int) $req->get_param( 'page' ) );
+			if ( ! $post || 'publish' !== $post->post_status ) {
+				return new WP_Error( 'ewt_page', 'No such event.', array( 'status' => 404 ) );
+			}
+			$block = ew_tix_block_on( $post, sanitize_key( (string) $req->get_param( 'ev' ) ) );
+			if ( ! $block ) {
+				return new WP_Error( 'ewt_block', 'This page sells no tickets.', array( 'status' => 404 ) );
+			}
+			$email = sanitize_email( (string) $req->get_param( 'email' ) );
+			if ( ! is_email( $email ) ) {
+				return new WP_Error( 'ewt_who', (string) ( $block['fields']['need'] ?? 'Please add your email.' ), array( 'status' => 400 ) );
+			}
+			$tix  = ew_tix_lines( $block['lines'] );
+			$said = array();
+			foreach ( (array) $req->get_param( 'items' ) as $i => $qty ) {
+				$qty = max( 0, min( 50, (int) $qty ) );
+				if ( $qty && ! empty( $tix[ (int) $i ] ) ) {
+					$said[] = $qty . ' × ' . $tix[ (int) $i ]['name'];
+				}
+			}
+			$bid = function_exists( 'ew_tix_carry' ) ? ew_tix_carry( $req ) : 0;
+			if ( $bid ) {
+				update_post_meta( $bid, '_ewt_email', $email );
+				update_post_meta( $bid, '_ewt_lines', implode( ', ', $said ) );
+			} else {
+				$bid = ew_tix_booking_start( $post, (string) ( $block['fields']['event'] ?? get_the_title( $post ) ), '', $email, implode( ', ', $said ), 0, (string) ( $block['fields']['crm_hook'] ?? '' ), (string) ( $block['fields']['greeting'] ?? '' ) );
+			}
+			if ( ! $bid ) {
+				return new WP_Error( 'ewt_save', 'Could not save the booking. Please try again.', array( 'status' => 500 ) );
+			}
+			return array( 'bid' => $bid, 'key' => ew_tix_key( $bid ) );
+		},
+	) );
+
 	register_rest_route( 'eastwood/v1', '/tickets/checkout', array(
 		'methods'             => 'POST',
 		'permission_callback' => '__return_true',
@@ -558,19 +725,29 @@ add_action( 'rest_api_init', function () {
 			$k     = 0;
 			$total = 0;
 			$said  = array();
-			foreach ( (array) $req->get_param( 'items' ) as $i => $qty ) {
+			$items = (array) $req->get_param( 'items' );
+			// layout="card": add-ons come only with the family ticket, and each
+			// add-on is booked for the children ticked for it on the next step.
+			$card = ew_tix_card_rules( $block, $tix, $items, $req );
+			if ( is_wp_error( $card ) ) {
+				return $card;
+			}
+			if ( $card ) {
+				$items = $card['items'];
+			}
+			foreach ( $items as $i => $qty ) {
 				$i   = (int) $i;
 				$qty = max( 0, min( 50, (int) $qty ) );
 				if ( ! $qty || empty( $tix[ $i ] ) || ( $tix[ $i ]['pence'] <= 0 && empty( $tix[ $i ]['free'] ) ) ) {
 					continue;
 				}
-				if ( $tix[ $i ]['max'] > 0 ) {
+				if ( $tix[ $i ]['max'] > 0 && ! ( $card && in_array( $i, $card['addons'], true ) ) ) {
 					$qty = min( $qty, $tix[ $i ]['max'] );
 				}
 				$count += $qty;
 				$seats += $qty * $tix[ $i ]['seats'];
 				$total += $qty * $tix[ $i ]['pence'];
-				$said[] = $qty . ' × ' . $tix[ $i ]['name'];
+				$said[] = ( $card && isset( $card['names'][ $i ] ) ) ? $tix[ $i ]['name'] . ': ' . implode( ', ', $card['names'][ $i ] ) : $qty . ' × ' . $tix[ $i ]['name'];
 				// A free place is in the booking but is not a line on the card payment.
 				if ( $tix[ $i ]['pence'] <= 0 ) {
 					continue;
@@ -611,7 +788,21 @@ add_action( 'rest_api_init', function () {
 
 			// The booker is saved before the card form opens.
 			$hook = (string) ( $block['fields']['crm_hook'] ?? '' );
-			$bid  = function_exists( 'ew_tix_booking_start' ) ? ew_tix_booking_start( $post, $event, $name, $email, implode( ', ', $said ), $total, $hook, (string) ( $block['fields']['greeting'] ?? '' ) ) : 0;
+			$bid  = function_exists( 'ew_tix_carry' ) ? ew_tix_carry( $req ) : 0;
+			if ( $bid ) {
+				update_post_meta( $bid, '_ewt_email', $email );
+				update_post_meta( $bid, '_ewt_event', $event );
+				update_post_meta( $bid, '_ewt_lines', implode( ', ', $said ) );
+				update_post_meta( $bid, '_ewt_total', $total );
+			} else {
+				$bid = function_exists( 'ew_tix_booking_start' ) ? ew_tix_booking_start( $post, $event, $name, $email, implode( ', ', $said ), $total, $hook, (string) ( $block['fields']['greeting'] ?? '' ) ) : 0;
+			}
+			if ( $bid && $card && $card['children'] ) {
+				update_post_meta( $bid, '_ewt_children', wp_slash( wp_json_encode( $card['children'], JSON_UNESCAPED_UNICODE ) ) );
+				update_post_meta( $bid, '_ewt_extra', implode( '; ', array_map( function ( $c ) {
+					return $c['name'] . ( '' !== $c['dob'] ? ' (' . $c['dob'] . ')' : '' );
+				}, $card['children'] ) ) );
+			}
 			if ( $bid && '' !== $child ) {
 				update_post_meta( $bid, '_ewt_child', $child );
 			}
@@ -826,6 +1017,39 @@ function ew_tix_css() {
 .ewt-cardform .ewt-who .ewt-go{justify-self:stretch;background:#E00000;color:#fff;font-size:22px}
 .ewt-cardform .ewt-msg{color:#222}
 .ewt-cardform .ewt-after{margin:0 0 18px}
+.ewt-cardform .ewt-cf-s1>.ewt-cf-match{margin:0 0 12px;padding:12px}
+.ewt-cardform .ewt-cf-stamp{margin:0;background:#E00000;color:#fff;font-family:Anton,Impact,sans-serif;font-size:20px;text-transform:uppercase;padding:4px 10px;transform:rotate(-3deg);line-height:1.1}
+.ewt-cardform .ewt-cf-price small{display:block;font-family:Montserrat,'Instrument Sans',sans-serif;font-weight:700;font-size:9px;letter-spacing:.08em;text-transform:uppercase;margin-top:3px;text-align:right}
+.ewt-cardform .ewt-cf-price{text-align:right;line-height:1}
+.ewt-cardform .ewt-cf-ask{outline:2px solid #E00000;outline-offset:3px}
+.ewt-cardform .ewt-cf-need{margin:6px 0 0;background:#222;color:#fff;font-size:12px;font-weight:700;padding:8px 10px}
+.ewt-cardform .ewt-cf-need[hidden]{display:none}
+.ewt-cf-email{margin-top:14px}
+.ewt-cf-email[hidden],.ewt-cf-s1[hidden],.ewt-cf-s2[hidden],.ewt-cf-pay[hidden],.ewt-enq[hidden],.ewt-kid-pick[hidden],.ewt-kid-picklab[hidden],.ewt-kid-add[hidden]{display:none!important}
+.ewt-cf-email label span{display:block;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#555;margin-bottom:6px}
+.ewt-cardform input[type=email],.ewt-cardform .ewt-kid-name{width:100%;box-sizing:border-box;height:44px;border:2px solid #222;border-radius:0;background:#fff;color:#222;padding:0 12px;font:16px 'Instrument Sans',system-ui,sans-serif}
+.ewt-cardform .ewt-cf-h{font-family:Anton,Impact,sans-serif;font-weight:400;text-transform:uppercase;font-size:24px;color:#222;margin:4px 0 4px;background:none;padding:0}
+.ewt-cardform .ewt-cf-sub{font-size:13px;line-height:1.45;color:#555;margin:0 0 6px}
+.ewt-kid{border-top:1px solid #ddd;padding:12px 0}
+.ewt-cardform .ewt-kid-lab{margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#555}
+.ewt-kid-dob{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.ewt-kid-dob span{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#555;width:70px}
+.ewt-kid-dob select{height:42px;border:2px solid #222;border-radius:0;background:#fff;color:#222;font:15px 'Instrument Sans',system-ui,sans-serif;padding:0 8px}
+.ewt-kid-d{width:76px}.ewt-kid-m{width:124px}.ewt-kid-y{width:90px}
+.ewt-cardform .ewt-kid-picklab{margin:10px 0 6px}
+.ewt-kid-picks{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ewt-kid-pick{border:2px solid #222;background:#fff;color:#222;padding:6px 10px;font:700 11px Montserrat,'Instrument Sans',sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;border-radius:0}
+.ewt-kid-pick i{font-style:normal;margin-right:6px}
+.ewt-kid-pick.ewt-sel{background:#222;color:#fff}
+.ewt-kid-add{margin:12px 0 0;background:none;border:0;padding:0;font:700 13px Montserrat,'Instrument Sans',sans-serif;text-decoration:underline;color:#222;cursor:pointer}
+.ewt-enq{margin-top:14px;border:2px dashed #222;padding:14px;background:#fafafa}
+.ewt-cardform .ewt-enq-t{margin:0;font-family:Anton,Impact,sans-serif;text-transform:uppercase;font-size:18px;color:#222}
+.ewt-cardform .ewt-enq-s{margin:4px 0 0;font-size:13px;color:#444;line-height:1.45}
+.ewt-cardform a.ewt-enq-b{display:inline-block;margin-top:10px;background:#222;color:#fff;font-weight:700;font-size:12px;letter-spacing:.1em;text-transform:uppercase;padding:9px 14px;text-decoration:none}
+.ewt-cardform .ewt-cf-msg{margin:10px 0 0;font-size:14px;font-weight:700;color:#222}
+.ewt-cardform .ewt-cf-msg:empty{display:none}
+.ewt-cf-pay .ewt-mount{min-height:40px}
+.ewt-cardform .ewt-after~.ewt-cf{display:none}
 CSS;
 }
 
@@ -839,7 +1063,7 @@ function ewStripeCheckout(stripe, opts){
  return make.call(stripe, opts);
 }
 (function(){
-  document.querySelectorAll('.ewt').forEach(function(root){
+  document.querySelectorAll('.ewt:not(.ewt-cardform)').forEach(function(root){
     var q={}, cards=root.querySelectorAll('.ewt-card'), bar=root.querySelector('.ewt-bar'), co=root.querySelector('.ewt-co'), mount=root.querySelector('.ewt-mount'), msg=root.querySelector('.ewt-msg'), checkout=null;
     document.body.appendChild(bar);
     var tot=0, any=0;
@@ -940,6 +1164,108 @@ function ewStripeCheckout(stripe, opts){
     render();
   });
 })();
+/* layout="card": tickets, then the email in the same card, then who's coming, then the card payment. */
+(function(){
+  document.querySelectorAll('.ewt-cardform').forEach(function(root){
+    var cf=root.querySelector('.ewt-cf'); if(!cf)return;
+    var q={}, cards=cf.querySelectorAll('.ewt-card'), s1=cf.querySelector('.ewt-cf-s1'), s2=cf.querySelector('.ewt-cf-s2'), pay=cf.querySelector('.ewt-cf-pay'), mount=cf.querySelector('.ewt-mount'), msg=cf.querySelector('.ewt-cf-msg');
+    var emailBox=cf.querySelector('.ewt-cf-email'), emailIn=emailBox.querySelector('input'), go1=s1.querySelector('.ewt-open');
+    var fam=cf.dataset.family, match=cf.dataset.match, adds=(cf.dataset.addons||'').split(',').filter(function(x){return x!=='';});
+    var stage='pick', bid=0, key='', tot=0, any=0, busy=false;
+    function card(i){return cf.querySelector('.ewt-card[data-i="'+i+'"]');}
+    function render(){
+      tot=0; any=0;
+      cards.forEach(function(c){var i=c.dataset.i,n=q[i]||0,s=c.querySelector('.ewt-qty span'),r=c.querySelector('.ewt-reg');if(s)s.textContent=n;if(r)r.textContent=n?r.dataset.on:r.dataset.off;c.classList.toggle('ewt-sel',n>0);if(n){any+=n;tot+=n*(+c.dataset.p);}});
+      cf.querySelectorAll('.ewt-cf-sum').forEach(function(e){e.textContent='£'+(tot/100).toFixed(2);});
+      go1.disabled=!any||busy;
+    }
+    function picked(){return adds.filter(function(i){return (q[i]||0)>0;});}
+    function hideNeed(){cf.querySelectorAll('.ewt-cf-need').forEach(function(n){n.hidden=true;}); var fr=fam!==''&&card(fam); if(fr)fr.classList.remove('ewt-cf-ask');}
+    cf.addEventListener('click',function(e){
+      if(stage!=='pick'&&stage!=='email')return;
+      var g=e.target.closest('.ewt-reg');
+      if(g){var gc=g.closest('.ewt-card'),gi=gc.dataset.i;
+        if(adds.indexOf(gi)>=0&&fam!==''&&!(q[fam]>0)){hideNeed();var nd=gc.nextElementSibling;if(nd&&nd.classList.contains('ewt-cf-need'))nd.hidden=false;var fr=card(fam);if(fr)fr.classList.add('ewt-cf-ask');return;}
+        q[gi]=q[gi]?0:1; hideNeed(); render(); return;}
+      var b=e.target.closest('.ewt-qty button'); if(!b)return;
+      var c=b.closest('.ewt-card'),i=c.dataset.i,was=q[i]||0;
+      q[i]=Math.max(0,Math.min(+c.dataset.max||50,was+(+b.dataset.d)));
+      if(i===fam){
+        if(q[i]>0){hideNeed(); if(match!==''&&!(q[match]>0))q[match]=1;}
+        else adds.forEach(function(a){q[a]=0;});
+      }
+      render();
+    });
+    function post(path,body){
+      return fetch(root.dataset.rest.replace(/checkout$/,path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+        .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.message||root.dataset.off);return j;});});
+    }
+    function base(){return {page:+root.dataset.page,ev:root.dataset.ev||'',items:q,email:emailIn.value.trim(),bid:bid,key:key,r:window.ewR||''};}
+    /* kids */
+    var list=s2?s2.querySelector('.ewt-kids-list'):null, tpl=s2?s2.querySelector('.ewt-kid-tpl'):null, addBtn=s2?s2.querySelector('.ewt-kid-add'):null, enq=s2?s2.querySelector('.ewt-enq'):null;
+    function maxKids(){return (+s2.dataset.max||6)*Math.max(1,q[fam]||1);}
+    function tidyKids(){
+      var ks=list.querySelectorAll('.ewt-kid'), want=picked();
+      ks.forEach(function(k,n){k.querySelector('.ewt-kid-lab b').textContent=n+1;k.querySelectorAll('.ewt-kid-pick').forEach(function(p){p.hidden=want.indexOf(p.dataset.i)<0;});k.querySelector('.ewt-kid-picklab').hidden=want.length<2;});
+      var full=ks.length>=maxKids(); addBtn.hidden=full; if(enq)enq.hidden=!full;
+    }
+    function addKid(){var k=tpl.content.firstElementChild.cloneNode(true);list.appendChild(k);tidyKids();return k;}
+    if(s2){
+      addBtn.addEventListener('click',function(){var k=addKid();k.querySelector('.ewt-kid-name').focus();});
+      list.addEventListener('click',function(e){var p=e.target.closest('.ewt-kid-pick');if(!p)return;p.classList.toggle('ewt-sel');p.querySelector('i').textContent=p.classList.contains('ewt-sel')?'✓':'+';});
+    }
+    function kids(){
+      if(!list)return [];
+      var out=[];
+      list.querySelectorAll('.ewt-kid').forEach(function(k){
+        var n=k.querySelector('.ewt-kid-name').value.trim(); if(!n)return;
+        var d=k.querySelector('.ewt-kid-d').value,m=k.querySelector('.ewt-kid-m').value,y=k.querySelector('.ewt-kid-y').value;
+        var dob=(d&&m&&y)?(y+'-'+('0'+m).slice(-2)+'-'+('0'+d).slice(-2)):'';
+        var picks=[]; k.querySelectorAll('.ewt-kid-pick.ewt-sel').forEach(function(p){if(!p.hidden)picks.push(+p.dataset.i);});
+        out.push({name:n,dob:dob,picks:picks});
+      });
+      return out;
+    }
+    function finish(){
+      busy=true; msg.textContent=root.dataset.loading;
+      var body=base(); body.children=kids();
+      if(tot<=0){
+        post('checkout',body).then(function(j){if(!j.url)throw new Error(j.message||'');window.location.href=j.url;})
+          .catch(function(err){busy=false;msg.textContent=(err&&err.message)||root.dataset.off;});
+        return;
+      }
+      if(!root.dataset.pk||!window.Stripe){busy=false;msg.textContent=root.dataset.off;return;}
+      var stripe=window.Stripe(root.dataset.pk);
+      ewStripeCheckout(stripe,{fetchClientSecret:function(){
+        return post('checkout',body).then(function(j){if(!j.clientSecret)throw new Error(j.message||'error');return j.clientSecret;});
+      }}).then(function(c){msg.textContent='';s1.hidden=true;if(s2)s2.hidden=true;pay.hidden=false;c.mount(mount);stage='pay';cf.scrollIntoView({behavior:'smooth',block:'start'});})
+        .catch(function(err){busy=false;msg.textContent=(err&&err.message)||root.dataset.off;});
+    }
+    go1.addEventListener('click',function(){
+      if(!any||busy)return; msg.textContent='';
+      if(stage==='pick'){stage='email';emailBox.hidden=false;go1.textContent=go1.dataset.next||go1.textContent;setTimeout(function(){emailIn.focus();},50);return;}
+      var em=emailIn.value.trim();
+      if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){msg.textContent=root.dataset.need;emailIn.focus();return;}
+      busy=true; render(); msg.textContent=root.dataset.loading;
+      post('start',base()).then(function(j){
+        bid=j.bid;key=j.key;busy=false;msg.textContent='';
+        if(s2&&picked().length){
+          stage='kids'; s1.hidden=true; s2.hidden=false;
+          if(!list.querySelector('.ewt-kid'))addKid(); else tidyKids();
+          cf.scrollIntoView({behavior:'smooth',block:'start'});
+        } else finish();
+      }).catch(function(err){busy=false;render();msg.textContent=(err&&err.message)||root.dataset.off;});
+    });
+    if(s2)s2.querySelector('.ewt-cf-go2').addEventListener('click',function(){
+      if(busy)return; var ks=kids(), want=picked(), ok=ks.length>0;
+      want.forEach(function(w){if(!ks.some(function(k){return k.picks.indexOf(+w)>=0;}))ok=false;});
+      if(!ok){msg.textContent=s2.dataset.need;return;}
+      finish();
+    });
+    render();
+  });
+})();
+
 JS;
 }
 
