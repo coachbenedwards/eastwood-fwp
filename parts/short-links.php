@@ -20,6 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 function ew_short_links() {
 	return array(
 		'christmas' => '/events/christmas-special/',
+		'comedy'    => '/events/christmas-comedy-night/',
 	);
 }
 
