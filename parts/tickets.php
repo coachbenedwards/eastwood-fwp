@@ -657,6 +657,8 @@ add_action( 'rest_api_init', function () {
 			if ( ! $bid ) {
 				return new WP_Error( 'ewt_save', 'Could not save the booking. Please try again.', array( 'status' => 500 ) );
 			}
+			// The event's own email wording (parts/event-mail.php), so even the one-hour reminder uses it.
+			do_action( 'ew_tix_mail_fields', (int) $bid, $block );
 			return array( 'bid' => $bid, 'key' => ew_tix_key( $bid ) );
 		},
 	) );
@@ -797,8 +799,15 @@ add_action( 'rest_api_init', function () {
 			} else {
 				$bid = function_exists( 'ew_tix_booking_start' ) ? ew_tix_booking_start( $post, $event, $name, $email, implode( ', ', $said ), $total, $hook, (string) ( $block['fields']['greeting'] ?? '' ) ) : 0;
 			}
+			if ( $bid ) {
+				// One line per ticket for the emails ({tickets}); _ewt_lines keeps the one-line form.
+				update_post_meta( $bid, '_ewt_line_list', wp_slash( wp_json_encode( $said, JSON_UNESCAPED_UNICODE ) ) );
+				do_action( 'ew_tix_mail_fields', (int) $bid, $block );
+			}
 			if ( $bid && $card && $card['children'] ) {
-				update_post_meta( $bid, '_ewt_children', wp_slash( wp_json_encode( $card['children'], JSON_UNESCAPED_UNICODE ) ) );
+				// _ewt_children is a head count everywhere else (claims, the gate), so the names go in _ewt_child_list.
+				update_post_meta( $bid, '_ewt_children', count( $card['children'] ) );
+				update_post_meta( $bid, '_ewt_child_list', wp_slash( wp_json_encode( $card['children'], JSON_UNESCAPED_UNICODE ) ) );
 				update_post_meta( $bid, '_ewt_extra', implode( '; ', array_map( function ( $c ) {
 					return $c['name'] . ( '' !== $c['dob'] ? ' (' . $c['dob'] . ')' : '' );
 				}, $card['children'] ) ) );

@@ -38,7 +38,7 @@ function ew_om_emails() {
 		'event_paid'     => array(
 			'label'   => 'Event tickets – paid',
 			'subject' => "You're in: {event}",
-			'body'    => "Hi {first_name},\n\nYou're booked for {event}.\n\n{tickets}\nTotal paid: £{paid}\n\nYour booking reference is {ref}. Your tickets are in the Eastwood FC app: download it and sign in with this email and that reference ({app_url}).\n\n{wallet}\n\nYour receipt comes separately from Stripe. On the night, just give your name at the door.\n\nAny questions, just reply to this email.\n\nSee you there,\nEastwood FC",
+			'body'    => "Hi {first_name},\n\nYou're booked for {event}.\n\n{tickets}\nTotal paid: £{paid}\n\nYour booking reference is {ref}. Your tickets are in the Eastwood FC app: download it and sign in with this email and that reference ({app_url}).\n\n{wallet}\n\nYour receipt comes separately from Stripe. {arriving}\n\nAny questions, just reply to this email.\n\nSee you there,\nEastwood FC",
 		),
 		'event_reminder' => array(
 			'label'   => 'Event tickets – not finished (an hour later)',
@@ -112,6 +112,8 @@ function ew_om_fill( $text, $booking_id ) {
 			? "Can't use the app on the day?\nShow your ticket here: " . add_query_arg( array( 'pass' => $m( 'code' ), 'k' => $m( 'key' ) ), home_url( '/claimticket/' ) )
 			: '',
 	);
+	// Other parts add placeholders of their own (the event's wording slots, parts/event-mail.php).
+	$map = (array) apply_filters( 'ew_om_map', $map, $booking_id );
 	$out = strtr( (string) $text, $map );
 	// "Hi ," when nobody gave a name reads as a mistake; "Hi," does not.
 	$out = preg_replace( '/ +,/', ',', $out );
@@ -146,7 +148,10 @@ add_action( 'ew_tix_step', function ( $booking_id, $step ) {
 	if ( ! array_key_exists( $key, ew_om_emails() ) || get_post_meta( $booking_id, $sent, true ) ) {
 		return;
 	}
-	$ok = wp_mail( $to, ew_om_fill( ew_om_text( $key, 'subject' ), $booking_id ), ew_om_fill( ew_om_text( $key, 'body' ), $booking_id ) );
+	// An event can carry its own wording for this email (parts/event-mail.php).
+	$subj = (string) apply_filters( 'ew_om_subject', ew_om_text( $key, 'subject' ), $key, $booking_id );
+	$text = (string) apply_filters( 'ew_om_body', ew_om_text( $key, 'body' ), $key, $booking_id );
+	$ok   = wp_mail( $to, ew_om_fill( $subj, $booking_id ), ew_om_fill( $text, $booking_id ) );
 	update_post_meta( $booking_id, $sent, $ok ? time() : 'failed' );
 }, 10, 2 );
 
@@ -162,7 +167,7 @@ add_action( 'ew_fwp_after_settings', function () {
 	}
 	echo '<h2>Order emails</h2>';
 	echo '<p>The emails a buyer gets after paying, and an hour after starting checkout without paying. They go from the website through Google. '
-		. 'Placeholders: {first_name} {greeting} {event} {tickets} {paid} {total} {event_url} {ref} {app_url} {wallet_url} (adds the ticket to Apple Wallet) {wallet} (the whole On iPhone? Add your ticket to Apple Wallet line, tickets only) {backup} (the QR backup link, school claims only).</p>';
+		. 'Placeholders: {first_name} {greeting} {event} {tickets} {paid} {total} {event_url} {ref} {app_url} {wallet_url} (adds the ticket to Apple Wallet) {wallet} (the whole On iPhone? Add your ticket to Apple Wallet line, tickets only) {backup} (the QR backup link, school claims only), and from each event\'s ticket box {day} {arriving} {bring}.</p>';
 	echo '<form method="post">';
 	wp_nonce_field( 'ew_om_save' );
 	echo '<input type="hidden" name="ew_om_save" value="1">';
