@@ -506,11 +506,13 @@ function ew_tix_after_pay( $page_id, $a, $session_id ) {
 	// The last page is the tickets in the app. The one-tap extra is no
 	// longer offered here -- it is to be sold in the app -- so the upsell
 	// below is kept, but not shown.
-	$app = ew_tix_inapp( (string) ( $a['app_title'] ?? '' ), ew_tix_event_ticket( $a, $bid ), $bid );
+	// The block's extras (event-extras.php), if it has any, come first, above the tickets in the app.
+	$extras = (string) apply_filters( 'ew_tix_extras_html', '', $a, $s, $bid );
+	$app    = ew_tix_inapp( (string) ( $a['app_title'] ?? '' ), ew_tix_event_ticket( $a, $bid ), $bid );
 	if ( '' !== $app ) {
-		return '<div class="ewt-after ewt-inapp">' . $app . '</div>';
+		return '<div class="ewt-after ewt-inapp">' . $extras . $app . '</div>';
 	}
-	return '<div class="ewt-after"><p class="ewt-thanks">' . esc_html( $a['thanks'] ) . '</p></div>';
+	return '<div class="ewt-after">' . $extras . '<p class="ewt-thanks">' . esc_html( $a['thanks'] ) . '</p></div>';
 }
 
 /** The one-tap extra after paying. Not shown on the website any more. */

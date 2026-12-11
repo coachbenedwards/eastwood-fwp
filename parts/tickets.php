@@ -844,8 +844,8 @@ add_action( 'rest_api_init', function () {
 			) ) : array();
 			if ( ! empty( $cus['id'] ) ) {
 				$body['customer'] = $cus['id'];
-				// The card is kept only for the one-tap upsell; a free (£0) booking has no card to keep.
-				if ( '' !== trim( (string) ( $block['fields']['upsell'] ?? '' ) ) ) {
+				// The card is kept only for the one-tap upsell or the extras (event-extras.php); a free (£0) booking has no card to keep.
+				if ( '' !== trim( (string) ( $block['fields']['upsell'] ?? '' ) ) || '' !== trim( (string) ( $block['fields']['extras'] ?? '' ) ) ) {
 					$body['payment_intent_data[setup_future_usage]'] = 'off_session';
 				}
 				if ( $bid ) {
