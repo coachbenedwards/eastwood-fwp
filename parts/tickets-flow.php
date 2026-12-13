@@ -508,7 +508,8 @@ function ew_tix_after_pay( $page_id, $a, $session_id ) {
 	// below is kept, but not shown.
 	// The block's extras (event-extras.php), if it has any, come first, above the tickets in the app.
 	$extras = (string) apply_filters( 'ew_tix_extras_html', '', $a, $s, $bid );
-	$app    = ew_tix_inapp( (string) ( $a['app_title'] ?? '' ), ew_tix_event_ticket( $a, $bid ), $bid );
+	// A block with app_title blank (the studio session) has no ticket in the app: just the thanks.
+	$app    = '' === trim( (string) ( $a['app_title'] ?? '' ) ) ? '' : ew_tix_inapp( (string) $a['app_title'], ew_tix_event_ticket( $a, $bid ), $bid );
 	if ( '' !== $app ) {
 		return '<div class="ewt-after ewt-inapp">' . $extras . $app . '</div>';
 	}
