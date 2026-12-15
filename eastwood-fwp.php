@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Eastwood — club data
  * Description: Everything the Eastwood site needs from outside WordPress: the Football Web Pages proxy (live fixtures, results, league table and full match detail), the club-badge store, and the importer that pulls the club's news across from Pitchero.
- * Version: 3.166.0
+ * Version: 3.167.0
  * Author: Eastwood FC
  *
  * INSTALL: a normal plugin at wp-content/plugins/eastwood-fwp/. Updates come
@@ -995,12 +995,9 @@ add_action( 'rest_api_init', function () {
  * game, /match/<id>/.
  */
 function ew_stale_matches() {
-	return array(
-		// 24 Oct 2026, Clay Cross Town v Eastwood. The league moved it; the
-		// same afternoon now holds Eastwood v Deeping Rangers, which the feed
-		// also carries, so both were showing.
-		585757,
-	);
+	// Moved into the Fixtures screen with the dates they were for, so they
+	// settle like any other removal. See parts/cup-runs.php.
+	return array();
 }
 
 /**
@@ -1017,12 +1014,8 @@ function ew_stale_matches() {
  * @return array id => the date (Y-m-d) the game is hidden on.
  */
 function ew_moved_matches() {
-	return array(
-		// Eastwood v Newark Town. Eastwood are away at Lye Town in the FA
-		// Vase that afternoon instead; the league game will be given a new
-		// date, and will reappear on its own when it is.
-		585774 => '2026-10-31',
-	);
+	// Moved into the Fixtures screen, dated. See parts/cup-runs.php.
+	return array();
 }
 
 /**
@@ -1306,8 +1299,10 @@ function ew_fixtures_league_list() {
 	foreach ( $all as $m ) {
 		$have[ (int) ( $m['id'] ?? 0 ) ] = true;
 	}
+	$feed_only = $all;
 	foreach ( ew_fixture_adds() as $add ) {
-		if ( empty( $have[ (int) $add['id'] ] ) ) {
+		if ( empty( $have[ (int) $add['id'] ] )
+			&& ! ( function_exists( 'ew_cup_feed_has' ) && ew_cup_feed_has( $feed_only, $add ) ) ) {
 			$all[] = $add;
 		}
 	}
@@ -1494,9 +1489,13 @@ function ew_fixture_apply_all( $node ) {
 		// table or another club's list is never handed a game of ours.
 		if ( $ours && isset( $node[0]['home-team'] ) ) {
 			foreach ( ew_fixture_adds() as $add ) {
-				if ( empty( $have[ (int) $add['id'] ] ) ) {
+				if ( empty( $have[ (int) $add['id'] ] )
+					&& ! ( function_exists( 'ew_cup_feed_has' ) && ew_cup_feed_has( $out, $add ) ) ) {
 					$out[] = $add;
 				}
+			}
+			if ( function_exists( 'ew_cup_apply' ) ) {
+				$out = ew_cup_apply( $out );
 			}
 		}
 		usort( $out, function ( $a, $b ) {
@@ -1604,6 +1603,19 @@ function ew_fixture_fixes_sanitise( $in ) {
 
 		if ( ! empty( $row['drop'] ) ) {
 			$keep['drop'] = true;
+			// A removal remembers the date the feed had for the game when it
+			// was ticked, so it lapses when the league re-dates it and settles
+			// once that day has passed.
+			$on = (string) ( $was_row['on'] ?? '' );
+			if ( '' === $on ) {
+				$on = sanitize_text_field( (string) ( $now_seen['date'] ?? '' ) );
+			}
+			if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $on ) ) {
+				$keep['on'] = $on;
+			}
+			if ( ! empty( $was_row['settled'] ) ) {
+				$keep['settled'] = 1;
+			}
 		}
 		// A date the feed can read back: 2026-11-07. Anything else is
 		// dropped rather than written, because a date the feed cannot
@@ -1645,6 +1657,9 @@ function ew_fixtures_admin_page() {
 		return;
 	}
 
+	if ( function_exists( 'ew_fixture_settle' ) ) {
+		ew_fixture_settle();
+	}
 	$saved   = (array) get_option( 'ew_fixture_fixes', array() );
 	$clashes = ew_fixture_clashes();
 	$live    = ew_fixture_fixes();
@@ -1823,8 +1838,8 @@ function ew_fixtures_admin_page() {
 			</p>
 			<h2 style="margin-top:34px">Games the feed doesn&rsquo;t carry</h2>
 			<p class="description" style="max-width:48em">A cup tie the league feed hasn&rsquo;t got yet goes here
-				so the Saturday isn&rsquo;t blank. It shows everywhere a feed game does. <strong>Tick
-				&ldquo;remove&rdquo; the moment the feed carries the real one</strong>, or the site shows it twice.
+				so the Saturday isn&rsquo;t blank. It shows everywhere a feed game does, and stops showing by itself
+				once the feed carries the same cup tie.
 				A club the feed doesn&rsquo;t know gets its own crest id; drop its badge in
 				<code>assets/ew-badges/&lt;id&gt;.png</code>.</p>
 			<p class="description" style="max-width:48em">A league game we know we have to play but the league hasn&rsquo;t
@@ -1869,6 +1884,7 @@ function ew_fixtures_admin_page() {
 				<?php endforeach; ?>
 				</tbody>
 			</table>
+			<?php if ( function_exists( 'ew_cup_admin_section' ) ) { ew_cup_admin_section( $all ); } ?>
 			<?php submit_button( 'Save the corrections' ); ?>
 		</form>
 		<?php endif; ?>
@@ -1886,11 +1902,13 @@ function ew_fixtures_admin_page() {
 						isset( $row['time'] ) ? 'kick-off ' . $row['time'] : '',
 						isset( $row['venue'] ) ? 'at ' . $row['venue'] : '',
 					) ) ) )
-					: 'off the site'; ?></li>
+					: ( 'off the site' . ( ! empty( $row['on'] ) ? ' (for ' . esc_html( $row['on'] ) . ')' : '' )
+						. ( ! empty( $row['settled'] ) ? ', settled: the game did not happen' : '' ) ); ?></li>
 			<?php endforeach; ?>
 		</ul>
-		<p class="description">A game taken off should come back on once the
-			feed agrees, or a real fixture stays hidden.</p>
+		<p class="description">A removal lapses by itself when the league gives
+			the game a new date. Once its day has passed, it lifts if the feed has a
+			result, and is marked settled if the game did not happen.</p>
 		<?php endif; ?>
 	</div>
 	<?php
@@ -4198,7 +4216,7 @@ add_action( 'wp_enqueue_scripts', 'ew_teams_assets', 20 );
  * while the header reached 2.37.0, so the site was offered a version
  * older than the one it had and seven releases never landed.
  */
-const EW_FWP_VERSION = '3.166.0';
+const EW_FWP_VERSION = '3.167.0';
 
 /*
  * Parts loader.
