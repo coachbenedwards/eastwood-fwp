@@ -9,6 +9,11 @@
  * and someone already sent the same send is never sent it twice -- across
  * events too, so a family that booked two games gets one copy.
  *
+ * The event can also be "Everyone who has booked or claimed" (every event at
+ * once), and Who can narrow it to people who do, or do not, hold a ticket
+ * for a given event -- one message for those already going and another for
+ * the rest. Both halves of a send with the same subject share one sent-list.
+ *
  * Links: [the words](https://...) in the message becomes a link showing the
  * words. Every eastwoodfc.com link is tracked per person: it carries a short
  * random code (?r=k7f2q9xa) stored on that person's booking. When the page
@@ -61,7 +66,7 @@ function ew_eb_people( $event, $who = '' ) {
 		'posts_per_page' => -1,
 		'orderby'        => 'date',
 		'order'          => 'ASC',
-		'meta_query'     => array( array( 'key' => '_ewt_event', 'value' => $event ) ),
+		'meta_query'     => '*' === $event ? array() : array( array( 'key' => '_ewt_event', 'value' => $event ) ),
 		'fields'         => 'ids',
 	) );
 	$out = array();
@@ -79,6 +84,27 @@ function ew_eb_people( $event, $who = '' ) {
 			$out[ $em ] = array( 'name' => trim( (string) get_post_meta( $id, '_ewt_name', true ) ), 'ids' => array() );
 		}
 		$out[ $em ]['ids'][] = $id;
+	}
+	// Who: 'has-<event>' = holds a ticket for that event on any of their bookings, 'not-<event>' = holds none.
+	// Several events can be named with __ between them (has-christmas-special__ashby): any one counts.
+	if ( 0 === strpos( $who, 'has-' ) || 0 === strpos( $who, 'not-' ) ) {
+		$want    = 0 === strpos( $who, 'has-' );
+		$needles = array_filter( explode( '__', substr( $who, 4 ) ) );
+		foreach ( $out as $em => $p ) {
+			$hit = false;
+			foreach ( $p['ids'] as $id ) {
+				$ev = sanitize_title( (string) get_post_meta( $id, '_ewt_event', true ) );
+				foreach ( $needles as $nd ) {
+					if ( '' !== $ev && false !== strpos( $ev, $nd ) ) {
+						$hit = true;
+						break 2;
+					}
+				}
+			}
+			if ( $want !== $hit ) {
+				unset( $out[ $em ] );
+			}
+		}
 	}
 	// Who: 'in' = scanned in at the gate on any of their bookings, 'out' = never scanned in.
 	if ( 'in' === $who || 'out' === $who ) {
@@ -310,12 +336,21 @@ function ew_eb_page() {
 
 	echo '<form method="post">';
 	echo '<table class="form-table"><tr><th>Event</th><td><select name="event">';
+	echo '<option value="*"' . selected( '*', $event, false ) . '>Everyone who has booked or claimed</option>';
 	foreach ( $events as $ev => $n ) {
 		echo '<option value="' . esc_attr( $ev ) . '"' . selected( $ev, $event, false ) . '>' . esc_html( $ev ) . '</option>';
 	}
 	echo '</select></td></tr>';
 	echo '<tr><th>Who</th><td><select name="who">';
-	foreach ( array( '' => 'Everyone', 'in' => 'Scanned in at the gate', 'out' => 'Not scanned in' ) as $k => $label ) {
+	$whos = array( '' => 'Everyone', 'in' => 'Scanned in at the gate', 'out' => 'Not scanned in' );
+	foreach ( array_slice( array_keys( $events ), 0, 6 ) as $ev ) {
+		$whos[ 'has-' . sanitize_title( $ev ) ] = 'Has a ticket for ' . $ev;
+		$whos[ 'not-' . sanitize_title( $ev ) ] = 'No ticket for ' . $ev;
+	}
+	if ( '' !== $who && ! isset( $whos[ $who ] ) ) {
+		$whos[ $who ] = $who;
+	}
+	foreach ( $whos as $k => $label ) {
 		echo '<option value="' . esc_attr( $k ) . '"' . selected( $k, $who, false ) . '>' . esc_html( $label ) . '</option>';
 	}
 	echo '</select></td></tr>';
