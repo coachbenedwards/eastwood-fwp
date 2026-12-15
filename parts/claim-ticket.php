@@ -923,6 +923,7 @@ add_action( 'rest_api_init', function () {
 			return array(
 				'email'  => $email,
 				'exists' => ew_claim_has_account( $email ),
+				'made'   => function_exists( 'ew_fan_made_by_club' ) && ew_fan_made_by_club( $email ),
 			);
 		},
 	) );
@@ -1301,7 +1302,7 @@ function ew_claim_js() {
    function msg(n, t){ var e = acc.querySelector('[data-view="' + n + '"] .ewc-err'); if(e) e.textContent = t || ''; }
    function client(){ if(!sb && window.supabase && A.supabase) sb = window.supabase.createClient(A.supabase, A.anon, {auth: {persistSession: true, autoRefreshToken: true}}); return sb; }
    fetch(W.api + 'claim/account', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({claim: claim})})
-     .then(function(r){ return r.json(); }).then(function(j){ if(j && j.email) email = j.email; if(j && j.exists === true && toApp){ done(); return; } view(j && j.exists === true ? 'has' : 'new'); })
+     .then(function(r){ return r.json(); }).then(function(j){ if(j && j.email) email = j.email; if(j && (j.made === true || (j.exists === true && toApp))){ done(); return; } view(j && j.exists === true ? 'has' : 'new'); })
      .catch(function(){ view('new'); });
    /* Signed in: the booking joins the account, then off to it. */
    function finish(session){
