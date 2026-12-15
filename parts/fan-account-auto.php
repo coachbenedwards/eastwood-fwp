@@ -23,6 +23,15 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * A booking for a ticket or the shop, not a sign-up: academy interest, trial
+ * days and their feedback, and waiting lists are left out.
+ */
+function ew_booking_is_ticket( $bid ) {
+	$ev = strtolower( (string) get_post_meta( (int) $bid, '_ewt_event', true ) );
+	return ! preg_match( '/academy|trial|feedback|waiting list|interest/', $ev );
+}
+
 /** Make the account for one booking's email. Returns made, had, skip or error. */
 function ew_fan_auto_account( $bid ) {
 	$bid = (int) $bid;
@@ -30,6 +39,9 @@ function ew_fan_auto_account( $bid ) {
 		return 'skip';
 	}
 	if ( '' !== (string) get_post_meta( $bid, '_ewt_account', true ) ) {
+		return 'skip';
+	}
+	if ( ! ew_booking_is_ticket( $bid ) ) {
 		return 'skip';
 	}
 	$email = strtolower( trim( (string) get_post_meta( $bid, '_ewt_email', true ) ) );

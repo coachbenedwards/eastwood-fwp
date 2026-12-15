@@ -75,6 +75,10 @@ function ew_eb_people( $event, $who = '' ) {
 		if ( ! in_array( $st, array( 'claimed', 'paid' ), true ) ) {
 			continue;
 		}
+		// Everyone at once means ticket and shop bookings only, not academy, trial or waiting-list sign-ups.
+		if ( '*' === $event && function_exists( 'ew_booking_is_ticket' ) && ! ew_booking_is_ticket( $id ) ) {
+			continue;
+		}
 		$em = strtolower( trim( (string) get_post_meta( $id, '_ewt_email', true ) ) );
 		// Club addresses, and anyone who has unsubscribed from the club's emails, are left off.
 		if ( ! is_email( $em ) || preg_match( '/@(eastwoodfc\.com|benedwards\.com)$/', $em ) || ( function_exists( 'ew_is_unsub' ) && ew_is_unsub( $em ) ) ) {
@@ -147,8 +151,12 @@ function ew_eb_wants_code( $body ) {
 }
 
 function ew_eb_first( $name ) {
-	$f = trim( strtok( (string) $name, ' ' ) );
-	return '' === $f ? 'there' : ucfirst( strtolower( $f ) );
+	// A title (Mr, Mrs, Dr) or an initial is not a first name: "Hi there" instead of "Hi Mr".
+	$f = trim( (string) preg_replace( '/^(mr|mrs|ms|miss|mx|dr)\.?\s+/i', '', trim( (string) $name ) ) );
+	$f = trim( (string) strtok( $f, ' ' ) );
+	$g = rtrim( $f, '.' );
+	// One letter, or two or three capitals together (RG), are initials.
+	return ( strlen( $g ) < 2 || ( strlen( $g ) <= 3 && strtoupper( $g ) === $g ) ) ? 'there' : ucfirst( strtolower( $f ) );
 }
 
 function ew_eb_page() {
