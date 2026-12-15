@@ -301,6 +301,74 @@ function ew_fixture_settle() {
 	update_option( 'ew_fixture_fixes', $fixes );
 }
 
+/**
+ * Tell Ben, through Emma on WhatsApp, about anything on the Fixtures screen
+ * that needs a person (his choice, 15 Dec 2026). Each thing is said once.
+ *
+ * - the league now disagrees with a date, kick-off or venue we changed
+ * - a cup game ended level with no penalties on the feed, so the site
+ *   cannot tell whether we went through
+ * - a side that reads FA Full-Time got nothing back
+ */
+function ew_fixture_alerts() {
+	if ( ! function_exists( 'ew_tell_emma' ) ) {
+		return;
+	}
+	$said = (array) get_option( 'ew_fix_alerts_sent', array() );
+	$link = admin_url( 'admin.php?page=ew-fixtures' );
+	$new  = array();
+
+	if ( function_exists( 'ew_fixture_clashes' ) && function_exists( 'ew_fixtures_league_list' ) ) {
+		$all   = ew_fixtures_league_list();
+		$names = array();
+		foreach ( $all as $m ) {
+			$names[ (int) ( $m['id'] ?? 0 ) ] = ( $m['home-team']['name'] ?? '' ) . ' v ' . ( $m['away-team']['name'] ?? '' );
+		}
+		foreach ( ew_fixture_clashes() as $id => $fields ) {
+			foreach ( $fields as $k => $pair ) {
+				$key = 'clash:' . $id . ':' . $k . ':' . $pair['theirs'];
+				if ( empty( $said[ $key ] ) ) {
+					$new[ $key ] = 'The league now has ' . ( $names[ $id ] ?? 'a fixture' ) . ' with the ' . ( 'time' === $k ? 'kick-off' : $k )
+						. ' ' . $pair['theirs'] . '. The website is still showing ' . $pair['mine'] . '. Keep ours or use theirs: ' . $link;
+				}
+			}
+		}
+		foreach ( ew_cup_runs() as $run ) {
+			$st = ew_cup_state( (array) $run, $all );
+			if ( 'unknown' === $st['state'] && ! empty( $st['last']['id'] ) ) {
+				$key = 'level:' . (int) $st['last']['id'];
+				if ( empty( $said[ $key ] ) ) {
+					$new[ $key ] = $run['name'] . ': ' . ( $st['last']['home-team']['name'] ?? '' ) . ' v ' . ( $st['last']['away-team']['name'] ?? '' )
+						. ' finished level and the feed has no penalties, so the website cannot tell if we went through. Add the next round by hand if we did: ' . $link;
+				}
+			}
+		}
+	}
+
+	if ( function_exists( 'ew_ft_report' ) ) {
+		foreach ( ew_ft_report() as $row ) {
+			$key = 'ft:' . $row['label'];
+			if ( ! empty( $row['found'] ) ) {
+				unset( $said[ $key ] ); // working again, so the next failure is said again
+			} elseif ( empty( $said[ $key ] ) ) {
+				$new[ $key ] = 'FA Full-Time is not giving the website the ' . $row['label'] . ' fixtures ('
+					. ( '' !== (string) $row['why'] ? $row['why'] : 'nothing read' ) . '), so that side shows no games.';
+			}
+		}
+	}
+
+	if ( ! $new ) {
+		update_option( 'ew_fix_alerts_sent', $said, false );
+		return;
+	}
+	ew_tell_emma( "Fixtures on the website:\n\n" . implode( "\n\n", $new ), 'fixtures' );
+	foreach ( $new as $k => $v ) {
+		$said[ $k ] = current_time( 'Y-m-d' );
+	}
+	update_option( 'ew_fix_alerts_sent', $said, false );
+}
+add_action( 'ew_fixture_settle_daily', 'ew_fixture_alerts', 20 );
+
 add_action( 'init', function () {
 	if ( ! wp_next_scheduled( 'ew_fixture_settle_daily' ) ) {
 		wp_schedule_event( strtotime( 'tomorrow 04:10' ), 'daily', 'ew_fixture_settle_daily' );
