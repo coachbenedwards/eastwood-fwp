@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Eastwood — club data
  * Description: Everything the Eastwood site needs from outside WordPress: the Football Web Pages proxy (live fixtures, results, league table and full match detail), the club-badge store, and the importer that pulls the club's news across from Pitchero.
- * Version: 3.172.0
+ * Version: 3.173.0
  * Author: Eastwood FC
  *
  * INSTALL: a normal plugin at wp-content/plugins/eastwood-fwp/. Updates come
@@ -4216,7 +4216,7 @@ add_action( 'wp_enqueue_scripts', 'ew_teams_assets', 20 );
  * while the header reached 2.37.0, so the site was offered a version
  * older than the one it had and seven releases never landed.
  */
-const EW_FWP_VERSION = '3.172.0';
+const EW_FWP_VERSION = '3.173.0';
 
 /*
  * Parts loader.
@@ -5979,7 +5979,7 @@ function ew_tickets_content() {
 
 <div class="ew-cta">
 	<h3>Ask about tickets</h3>
-	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441773432414">01773 432414</a></p>
+	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441156474747">0115 647 4747</a></p>
 </div>
 
 </div>
@@ -6008,7 +6008,7 @@ function ew_matchday_content() {
 
 <p>The clubhouse is reached by a ramp at the entrance to the main building. There are four spaces at pitch level in front of the Main Stand for wheelchair users, for home and away supporters alike, with helpers able to sit alongside or stand at the fence. Supporters with specific access needs who are able to walk can sit pitch side in the first few rows of the Main Stand. There are two accessible toilets at the ground.</p>
 
-<p>Please ring ahead on 01773 432414 if you need a particular space reserved, or an accessible parking space — those are first come, first served and must be booked in advance. There are always staff about who can help.</p>
+<p>Please ring ahead on 0115 647 4747 if you need a particular space reserved, or an accessible parking space — those are first come, first served and must be booked in advance. There are always staff about who can help.</p>
 
 <p>Reduced-rate tickets for supporters who qualify, and the free enabler ticket that comes with them, are explained on the <a href="/tickets/">tickets page</a>.</p>
 
@@ -6022,7 +6022,7 @@ function ew_matchday_content() {
 
 <div class="ew-cta">
 	<h3>Any questions before you come</h3>
-	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441773432414">01773 432414</a></p>
+	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441156474747">0115 647 4747</a></p>
 </div>
 
 </div>
@@ -6040,7 +6040,7 @@ function ew_pitchhire_content() {
 
 <h2>Booking</h2>
 
-<p>Call 01773 432414 or email info@eastwoodfc.com and tell us what you need and when. Changing rooms and the Pitchside Bar can be hired alongside the pitch.</p>
+<p>Call 0115 647 4747 or email info@eastwoodfc.com and tell us what you need and when. Changing rooms and the Pitchside Bar can be hired alongside the pitch.</p>
 
 <p>Bookings are honoured unless a rearranged Eastwood home game lands on a slot you have already booked. If that happens you get a credit and first refusal on a new date.</p>
 
@@ -6070,7 +6070,7 @@ function ew_pitchhire_content() {
 
 <div class="ew-cta">
 	<h3>Check availability</h3>
-	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441773432414">01773 432414</a></p>
+	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441156474747">0115 647 4747</a></p>
 </div>
 
 </div>
@@ -7027,7 +7027,7 @@ function ew_contact_content() {
 
 <div class="ew-cta">
 	<h2>Get in touch</h2>
-	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441773432414">01773 432414</a></p>
+	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441156474747">0115 647 4747</a></p>
 </div>
 
 <h2>Who's who</h2>
@@ -7074,7 +7074,7 @@ behaviour of an adult at the club, or about anything that does not feel right, s
 <div class="ew-cta">
 	<h3>Contact the Safeguarding Officer</h3>
 	<p>Mark it for the attention of the Safeguarding Officer.</p>
-	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441773432414">01773 432414</a></p>
+	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441156474747">0115 647 4747</a></p>
 </div>
 
 <p>You do not need to be certain, and you do not need proof. If something is worrying you, tell us. It is our job
@@ -7175,7 +7175,7 @@ commercially without asking us first.</p>
 
 <p>We keep this site as accurate as we can, but things change. Kick-off times move, fixtures are rearranged and
 prices are reviewed. Nothing on this site is a guarantee, and for anything that matters — travelling to a game,
-booking the pitch, turning up for a trial — check with us first on 01773 432414 or
+booking the pitch, turning up for a trial — check with us first on 0115 647 4747 or
 <a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a>.</p>
 
 <h2>Match data</h2>
@@ -7356,7 +7356,7 @@ events.</p>
 	<h3>Start a conversation</h3>
 	<p>Tell us about your business and what you want out of it, and we will come back with something specific
 		rather than a tier.</p>
-	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441773432414">01773 432414</a></p>
+	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441156474747">0115 647 4747</a></p>
 </div>
 
 </div>
@@ -7405,7 +7405,7 @@ makes this work for a football party or a company tournament as easily as a birt
 <div class="ew-cta">
 	<h3>Talk to us about your event</h3>
 	<p>Tell us what you have in mind and we will work out whether we can do it properly.</p>
-	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441773432414">01773 432414</a></p>
+	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441156474747">0115 647 4747</a></p>
 </div>
 
 </div>
@@ -7443,7 +7443,7 @@ function ew_academy_content() {
 <div class="ew-cta">
 	<h3>Enquire about the Academy</h3>
 	<p>Eastwood Football Club, Coronation Park, Chewton Street, Eastwood, Nottinghamshire NG16 3HB</p>
-	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441773432414">01773 432414</a></p>
+	<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp; <a href="tel:+441156474747">0115 647 4747</a></p>
 </div>
 
 </div>
@@ -7588,7 +7588,7 @@ function ew_team_markup( $group, $team ) {
 		<h3>Contact the club</h3>
 		<p>Eastwood Football Club, Coronation Park, Chewton Street, Eastwood, Nottinghamshire NG16 3HB</p>
 		<p><a href="mailto:info@eastwoodfc.com">info@eastwoodfc.com</a> &nbsp;·&nbsp;
-			<a href="tel:+441773432414">01773 432414</a></p>
+			<a href="tel:+441156474747">0115 647 4747</a></p>
 	</div>
 
 	<?php
