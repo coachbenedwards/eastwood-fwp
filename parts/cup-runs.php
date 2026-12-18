@@ -233,10 +233,19 @@ function ew_cup_feed_has( $list, $add ) {
 	if ( ! $cid ) {
 		return false;
 	}
+	// A league game added by hand is only the feed's game if it is the same
+	// opponent, home or away the same way. Any league game within four days
+	// is not enough: a Saturday next to a Bank Holiday Monday would hide it.
+	$league = 143 === $cid;
+	$side   = function ( $m ) {
+		$home = (int) ( $m['home-team']['id'] ?? 0 ) === (int) EW_TEAM;
+		return array( $home, (int) ( $home ? ( $m['away-team']['id'] ?? 0 ) : ( $m['home-team']['id'] ?? 0 ) ) );
+	};
 	foreach ( (array) $list as $m ) {
 		if ( (int) ( $m['id'] ?? 0 ) < 990001 && ew_cup_ours( $m )
 			&& (int) ( $m['competition']['id'] ?? 0 ) === $cid
-			&& ew_cup_days( $m['date'] ?? '', $add['date'] ?? '' ) <= 4 ) {
+			&& ew_cup_days( $m['date'] ?? '', $add['date'] ?? '' ) <= 4
+			&& ( ! $league || $side( $m ) === $side( $add ) ) ) {
 			return true;
 		}
 	}

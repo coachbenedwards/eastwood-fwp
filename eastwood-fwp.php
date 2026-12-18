@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Eastwood — club data
  * Description: Everything the Eastwood site needs from outside WordPress: the Football Web Pages proxy (live fixtures, results, league table and full match detail), the club-badge store, and the importer that pulls the club's news across from Pitchero.
- * Version: 3.174.0
+ * Version: 3.175.0
  * Author: Eastwood FC
  *
  * INSTALL: a normal plugin at wp-content/plugins/eastwood-fwp/. Updates come
@@ -1646,6 +1646,15 @@ function ew_fixture_fixes_sanitise( $in ) {
 
 		if ( array_diff_key( $keep, array( 'seen' => 1 ) ) ) {
 			$out[ $id ] = $keep;
+		}
+	}
+
+	// The screen only lists the next fourteen games. A correction to a game
+	// further off is not in the form at all, so saving must not read its
+	// absence as "take it off" -- that silently moved Sheffield back.
+	foreach ( $was as $id => $row ) {
+		if ( ! isset( $in[ $id ] ) && ! isset( $out[ (int) $id ] ) ) {
+			$out[ (int) $id ] = $row;
 		}
 	}
 
@@ -4216,7 +4225,7 @@ add_action( 'wp_enqueue_scripts', 'ew_teams_assets', 20 );
  * while the header reached 2.37.0, so the site was offered a version
  * older than the one it had and seven releases never landed.
  */
-const EW_FWP_VERSION = '3.174.0';
+const EW_FWP_VERSION = '3.175.0';
 
 /*
  * Parts loader.
