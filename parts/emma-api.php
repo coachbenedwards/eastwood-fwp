@@ -16,6 +16,18 @@
  *   POST /eastwood/v1/emma/booking/update   {id|code, ...fields}
  */
 
+/**
+ * Only Ben's own login (user 2) can make or change Emma's keys, even if
+ * someone else is an Administrator.
+ */
+if ( ! defined( 'EW_EMMA_OWNER_ID' ) ) {
+	define( 'EW_EMMA_OWNER_ID', 2 );
+}
+
+function ew_emma_owner_ok() {
+	return current_user_can( 'manage_options' ) && EW_EMMA_OWNER_ID === get_current_user_id();
+}
+
 function ew_emma_ok( $req ) {
 	$key = (string) get_option( 'ew_emma_key', '' );
 	$got = (string) $req->get_header( 'x-emma-key' );
@@ -138,9 +150,7 @@ add_action( 'rest_api_init', function () {
 
 	register_rest_route( 'eastwood/v1', '/emma/key', array(
 		'methods'             => 'POST',
-		'permission_callback' => function () {
-			return current_user_can( 'manage_options' );
-		},
+		'permission_callback' => 'ew_emma_owner_ok',
 		'callback'            => function ( $req ) {
 			$key = preg_replace( '/[^A-Za-z0-9]/', '', (string) $req->get_param( 'key' ) );
 			if ( strlen( $key ) < 24 ) {
@@ -327,11 +337,14 @@ add_action( 'rest_api_init', function () {
  * characters are shown. Making a new key switches the old one off.
  */
 add_action( 'admin_menu', function () {
+	if ( ! ew_emma_owner_ok() ) {
+		return;
+	}
 	add_submenu_page( 'edit.php?post_type=ewt_booking', 'Emma access', 'Emma access', 'manage_options', 'ew-emma-access', 'ew_emma_access_page' );
 } );
 
 function ew_emma_access_page() {
-	if ( ! current_user_can( 'manage_options' ) ) {
+	if ( ! ew_emma_owner_ok() ) {
 		return;
 	}
 	$fresh = '';

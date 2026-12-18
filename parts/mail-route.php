@@ -381,6 +381,9 @@ function ew_tell_emma( $text, $memo = '' ) {
 }
 
 add_action( 'ew_fwp_after_settings', function () {
+	if ( ! function_exists( 'ew_emma_owner_ok' ) || ! ew_emma_owner_ok() ) {
+		return;
+	}
 	if ( isset( $_POST['ew_emma_url'] ) && check_admin_referer( 'ew_emma_save' ) ) {
 		update_option( 'ew_emma_url', esc_url_raw( trim( (string) wp_unslash( $_POST['ew_emma_url'] ) ) ) );
 		$k = trim( (string) wp_unslash( $_POST['ew_emma_key'] ?? '' ) );
