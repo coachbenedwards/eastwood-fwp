@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Eastwood — club data
  * Description: Everything the Eastwood site needs from outside WordPress: the Football Web Pages proxy (live fixtures, results, league table and full match detail), the club-badge store, and the importer that pulls the club's news across from Pitchero.
- * Version: 3.177.0
+ * Version: 3.178.0
  * Author: Eastwood FC
  *
  * INSTALL: a normal plugin at wp-content/plugins/eastwood-fwp/. Updates come
@@ -1946,6 +1946,55 @@ function ew_fwp_corrections( $data ) {
 	return $data;
 }
 
+/**
+ * Football Web Pages' list of Eastwood's games can lag behind its own match
+ * and competition pages: on 21 Dec 2026 it still had Saturday's 3-0 against
+ * Ashby as "3pm" two days later, while the match page had it at full time.
+ * So for our games already played but not shown as finished, the score and
+ * status are taken from the match page itself.
+ */
+function ew_fwp_fill_results( $data, $key ) {
+	if ( ! isset( $data['fixtures-results']['matches'] ) || ! is_array( $data['fixtures-results']['matches'] ) ) {
+		return $data;
+	}
+	$today    = wp_date( 'Y-m-d' );
+	$finished = array( 'FT', 'AET', 'PEN', 'PENS' );
+	$looked   = 0;
+	foreach ( $data['fixtures-results']['matches'] as $i => $m ) {
+		$id   = (int) ( $m['id'] ?? 0 );
+		$date = (string) ( $m['date'] ?? '' );
+		$st   = strtoupper( trim( (string) ( $m['status']['short'] ?? '' ), ' .' ) );
+		if ( ! $id || '' === $date || $date >= $today || in_array( $st, $finished, true ) || $looked >= 4 ) {
+			continue;
+		}
+		$looked++;
+		$url = add_query_arg( array( 'match' => $id ), 'https://api.footballwebpages.co.uk/v2/match.json' );
+		$c   = 'ewfwp_' . md5( $url );
+		$raw = get_transient( $c );
+		if ( false === $raw ) {
+			$res = wp_remote_get( $url, array( 'timeout' => 10, 'headers' => array( 'FWP-API-Key' => $key ) ) );
+			if ( is_wp_error( $res ) || 200 !== (int) wp_remote_retrieve_response_code( $res ) ) {
+				continue;
+			}
+			$raw = (string) wp_remote_retrieve_body( $res );
+			set_transient( $c, $raw, 5 * MINUTE_IN_SECONDS );
+		}
+		$one = json_decode( $raw, true );
+		$g   = is_array( $one ) && isset( $one['match'] ) ? $one['match'] : null;
+		$gst = strtoupper( trim( (string) ( $g['status']['short'] ?? '' ), ' .' ) );
+		if ( ! $g || ! in_array( $gst, $finished, true ) ) {
+			continue;
+		}
+		foreach ( array( 'home-team', 'away-team' ) as $side ) {
+			if ( isset( $g[ $side ]['score'] ) ) {
+				$data['fixtures-results']['matches'][ $i ][ $side ]['score'] = $g[ $side ]['score'];
+			}
+		}
+		$data['fixtures-results']['matches'][ $i ]['status'] = $g['status'];
+	}
+	return $data;
+}
+
 function ew_fwp_proxy( WP_REST_Request $req ) {
 	$allowed = array(
 		'fixtures-results', 'league-table', 'team', 'teams', 'goalscorers',
@@ -1989,9 +2038,12 @@ function ew_fwp_proxy( WP_REST_Request $req ) {
 	$url   = add_query_arg( $args, 'https://api.footballwebpages.co.uk/v2/' . $ep . '.json' );
 	$cache = 'ewfwp_' . md5( $url );
 
+	$fill = 'fixtures-results' === $ep && '' !== $team;
+
 	$hit = get_transient( $cache );
 	if ( false !== $hit ) {
-		return new WP_REST_Response( ew_fwp_corrections( (array) json_decode( $hit, true ) ), 200 );
+		$data = (array) json_decode( $hit, true );
+		return new WP_REST_Response( ew_fwp_corrections( $fill ? ew_fwp_fill_results( $data, $key ) : $data ), 200 );
 	}
 
 	$res = wp_remote_get( $url, array(
@@ -2012,7 +2064,8 @@ function ew_fwp_proxy( WP_REST_Request $req ) {
 	// 30-second live check quickly; everything else for five minutes.
 	$ttl = in_array( $ep, array( 'vidiprinter', 'match' ), true ) ? 20 : 5 * MINUTE_IN_SECONDS;
 	set_transient( $cache, $body, $ttl );
-	return new WP_REST_Response( ew_fwp_corrections( (array) json_decode( $body, true ) ), 200 );
+	$data = (array) json_decode( $body, true );
+	return new WP_REST_Response( ew_fwp_corrections( $fill ? ew_fwp_fill_results( $data, $key ) : $data ), 200 );
 }
 
 /**
@@ -4225,7 +4278,7 @@ add_action( 'wp_enqueue_scripts', 'ew_teams_assets', 20 );
  * while the header reached 2.37.0, so the site was offered a version
  * older than the one it had and seven releases never landed.
  */
-const EW_FWP_VERSION = '3.177.0';
+const EW_FWP_VERSION = '3.178.0';
 
 /*
  * Parts loader.
