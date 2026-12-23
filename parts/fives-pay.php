@@ -17,9 +17,8 @@
  *   - if places sell out before a team is secured, every payment for that
  *     team is refunded in full, straight away.
  *
- * Square money goes to the Square account saved on the 5-a-side admin
- * page: its own token and location, kept apart from the shop's Square
- * settings so the two can point at different accounts.
+ * Square money goes to the website's Square account (Settings -> Eastwood
+ * FWP -> Square), the same one the shop uses: Eastwood Ventures.
  *
  * A payment is checked with Square when they come back to the page, when
  * anyone opens their team, and every five minutes until it is paid.
@@ -35,11 +34,12 @@ defined( 'ABSPATH' ) || exit;
 /* --- Square, for 5-a-side --------------------------------------------- */
 
 function ew_fives_sq() {
-	$env = 'sandbox' === get_option( 'ew_fives_sq_env', 'live' ) ? 'sandbox' : 'live';
+	// The website's one set of Square settings (Settings -> Eastwood FWP -> Square).
+	$c = function_exists( 'ew_sq_creds' ) ? ew_sq_creds() : array( 'env' => 'live', 'token' => '', 'location_id' => '' );
 	return array(
-		'env'      => $env,
-		'token'    => (string) get_option( 'ew_fives_sq_token', '' ),
-		'location' => (string) get_option( 'ew_fives_sq_location', '' ),
+		'env'      => 'live' === $c['env'] ? 'live' : 'sandbox',
+		'token'    => (string) $c['token'],
+		'location' => (string) $c['location_id'],
 	);
 }
 
@@ -482,34 +482,13 @@ add_action( 'rest_api_init', function () {
 /* --- The admin page: the Square account, and who has paid ------------- */
 
 function ew_fives_admin_square() {
-	if ( isset( $_POST['ew_fives_sq_save'] ) && check_admin_referer( 'ew_fives_sq_save' ) && current_user_can( 'manage_options' ) ) {
-		update_option( 'ew_fives_sq_env', 'sandbox' === ( $_POST['ew_fives_sq_env'] ?? '' ) ? 'sandbox' : 'live', false );
-		update_option( 'ew_fives_sq_location', sanitize_text_field( wp_unslash( $_POST['ew_fives_sq_location'] ?? '' ) ), false );
-		$tok = trim( sanitize_text_field( wp_unslash( $_POST['ew_fives_sq_token'] ?? '' ) ) );
-		if ( '' !== $tok ) {
-			update_option( 'ew_fives_sq_token', $tok, false );
-		}
-		echo '<div class="notice notice-success"><p>5-a-side Square settings saved.</p></div>';
+	echo '<h2>Square</h2>';
+	if ( ! ew_fives_sq_ready() ) {
+		echo '<p>Not set up: no payments can be taken until Square is set up in Settings → Eastwood FWP → Square.</p>';
+		return;
 	}
-	$c   = ew_fives_sq();
-	$who = '';
-	if ( ew_fives_sq_ready() ) {
-		$l   = ew_fives_sq_call( 'GET', 'locations/' . rawurlencode( $c['location'] ) );
-		$who = is_wp_error( $l ) ? 'Square says: ' . $l->get_error_message() : 'Payments go to: ' . ( $l['location']['business_name'] ?? '' ) . ' · ' . ( $l['location']['name'] ?? '' );
-	}
-	echo '<h2>Square for 5-a-side</h2>';
-	// For comparison: where the shop's Square settings point.
-	if ( function_exists( 'ew_sq_ready' ) && ew_sq_ready() && function_exists( 'ew_sq_call' ) ) {
-		$shop = ew_sq_creds();
-		$sl   = ew_sq_call( 'GET', 'locations/' . rawurlencode( $shop['location_id'] ) );
-		echo '<p>' . esc_html( 'The shop’s Square settings go to: ' . ( is_wp_error( $sl ) ? 'Square says: ' . $sl->get_error_message() : ( $sl['location']['business_name'] ?? '' ) . ' · ' . ( $sl['location']['name'] ?? '' ) . ' (' . $shop['location_id'] . ')' ) ) . '</p>';
-	}
-	echo '<p>' . esc_html( ew_fives_sq_ready() ? $who : 'Not set up: no payments can be taken until a token and a location are saved.' ) . '</p>';
-	echo '<form method="post">';
-	wp_nonce_field( 'ew_fives_sq_save' );
-	echo '<input type="hidden" name="ew_fives_sq_save" value="1">';
-	echo '<p><label><input type="radio" name="ew_fives_sq_env" value="live"' . checked( 'live', $c['env'], false ) . '> Live</label> &nbsp; <label><input type="radio" name="ew_fives_sq_env" value="sandbox"' . checked( 'sandbox', $c['env'], false ) . '> Sandbox</label></p>';
-	echo '<p><label>Location ID<br><input type="text" class="regular-text" name="ew_fives_sq_location" value="' . esc_attr( $c['location'] ) . '"></label></p>';
-	echo '<p><label>Access token ' . ( '' !== $c['token'] ? '(saved; leave blank to keep it)' : '' ) . '<br><input type="password" class="regular-text" name="ew_fives_sq_token" value="" autocomplete="off"></label></p>';
-	echo '<p><button class="button button-primary">Save</button></p></form>';
+	$c = ew_fives_sq();
+	$l = ew_fives_sq_call( 'GET', 'locations/' . rawurlencode( $c['location'] ) );
+	echo '<p>' . esc_html( 'Payments go to: ' . ( is_wp_error( $l ) ? 'Square says: ' . $l->get_error_message() : ( $l['location']['business_name'] ?? '' ) . ' · ' . ( $l['location']['name'] ?? '' ) . ' (' . ( 'live' === $c['env'] ? 'live' : 'sandbox' ) . ')' ) ) . '</p>';
+	echo '<p>These are the website’s Square settings, the same ones the shop uses: Settings → Eastwood FWP → Square.</p>';
 }
