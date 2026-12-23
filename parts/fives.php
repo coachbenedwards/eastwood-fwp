@@ -349,6 +349,18 @@ add_action( 'rest_api_init', function () {
 					}
 				}
 			}
+			if ( ! $cap ) {
+				// The same captain entering the same team twice is one team.
+				foreach ( ew_fives_captains() as $tid ) {
+					if ( 0 === strcasecmp( (string) get_post_meta( $tid, '_ewt_email', true ), $email )
+						&& 0 === strcasecmp( (string) get_post_meta( $tid, '_ewt_team', true ), $team ) && $tid !== $bid ) {
+						if ( $bid ) {
+							wp_delete_post( $bid, true );
+						}
+						return ew_fives_answer( $tid );
+					}
+				}
+			}
 			if ( $bid ) {
 				$id = $bid;
 				wp_update_post( array( 'ID' => $id, 'post_title' => $name ) );
@@ -418,7 +430,7 @@ add_action( 'admin_menu', function () {
 function ew_fives_admin() {
 	$caps = ew_fives_captains();
 	echo '<div class="wrap"><h1>5-a-side teams</h1>';
-	echo '<p>' . esc_html( sprintf( '%d teams entered. %d have a place.', count( $caps ), ew_fives_placed() ) ) . '</p>';
+	echo '<p>' . esc_html( sprintf( 'Teams entered: %d. With a place: %d. Waiting list: %d.', count( $caps ), ew_fives_placed(), count( $caps ) - ew_fives_placed() ) ) . '</p>';
 	echo '<table class="widefat striped"><thead><tr><th>#</th><th>Team</th><th>Place</th><th>Captain</th><th>Email</th><th>Mobile</th><th>Players joined</th><th>Invite link</th><th>Entered</th></tr></thead><tbody>';
 	$n = 0;
 	foreach ( $caps as $id ) {
