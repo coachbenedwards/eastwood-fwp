@@ -435,12 +435,63 @@ function ew_fives_aliases() {
 	);
 }
 
+/**
+ * Whether a mistyped address means the 5-a-side page. Hyphens, spaces and
+ * the word "five" are ironed out first, so 5_a_side, five a side and
+ * 5-a-side all read the same; then anything one letter out or two letters swapped (two on a
+ * longer address) still counts, so 5-a-sdie and fivesaside land there too.
+ * Only ever asked on an address that would otherwise be page not found.
+ */
+function ew_fives_is_alias( $path ) {
+	if ( '' === $path || false !== strpos( $path, '/' ) ) {
+		return false;
+	}
+	$flat = function ( $s ) {
+		return preg_replace( '/[^a-z0-9]/', '', str_replace( 'five', '5', strtolower( urldecode( $s ) ) ) );
+	};
+	$typed = $flat( $path );
+	if ( strlen( $typed ) < 2 || strlen( $typed ) > 40 ) {
+		return false;
+	}
+	$all  = array_merge( array( '5-a-side' ), ew_fives_aliases() );
+	// Also the spelled-out forms, so a slip inside "five" (fvie-a-side) still matches.
+	$word = function ( $s ) {
+		return preg_replace( '/[^a-z0-9]/', '', str_replace( '5', 'five', strtolower( $s ) ) );
+	};
+	$keys = array_values( array_unique( array_merge( array_map( $flat, $all ), array_map( $word, $all ) ) ) );
+	if ( in_array( preg_replace( '/[^a-z0-9]/', '', strtolower( urldecode( $path ) ) ), $keys, true ) ) {
+		return true;
+	}
+	$typed2 = preg_replace( '/[^a-z0-9]/', '', strtolower( urldecode( $path ) ) );
+	if ( in_array( $typed, $keys, true ) ) {
+		return true;
+	}
+	foreach ( array_unique( array( $typed, $typed2 ) ) as $typed ) {
+	// Two letters the wrong way round (5-a-sdie) is one slip, not two.
+	for ( $i = 0; $i < strlen( $typed ) - 1; $i++ ) {
+		$swap = $typed;
+		$swap[ $i ] = $typed[ $i + 1 ];
+		$swap[ $i + 1 ] = $typed[ $i ];
+		if ( in_array( $swap, $keys, true ) ) {
+			return true;
+		}
+	}
+	$allow = strlen( $typed ) > 8 ? 2 : 1;
+	foreach ( $keys as $k ) {
+		if ( strlen( $k ) >= 6 && levenshtein( $typed, $k ) <= $allow ) {
+			return true;
+		}
+	}
+	}
+	return false;
+}
+
 add_action( 'template_redirect', function () {
 	if ( ! is_404() ) {
 		return;
 	}
 	$path = strtolower( trim( (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ), '/' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-	if ( ! in_array( $path, ew_fives_aliases(), true ) ) {
+	if ( ! ew_fives_is_alias( $path ) ) {
 		return;
 	}
 	$q = (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_QUERY ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
