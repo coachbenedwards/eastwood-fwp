@@ -98,6 +98,40 @@ function ew_fives_defaults() {
 		'rename_cancel' => 'Cancel',
 		'min'           => '5',
 		'max'           => '10',
+		// Claiming a place, once places open.
+		'price'         => '5',
+		'claim_btn'     => 'Claim your place',
+		'claim_title'   => 'Claim your place',
+		'claim_sub'     => '{team} · {n} players',
+		'claim_lead'    => 'Pay as you play. £{price} a player, each game.',
+		'pay_me'        => 'Pay for yourself',
+		'pay_all'       => 'Pay for everyone',
+		'today'         => 'Today',
+		'pay_btn'       => 'Pay',
+		'need_title'    => 'You need {min} players',
+		'need_lead'     => 'Invite more players to claim your place.',
+		'not_now'       => 'Not now',
+		'wait_title'    => 'Waiting for payments',
+		'wait_sub'      => '{team} · secured once {min} have paid',
+		'paid_label'    => 'Paid',
+		'unpaid_label'  => 'Not paid',
+		'you'           => '(you)',
+		'remind_btn'    => 'Send a reminder',
+		'reminded'      => 'Reminder sent',
+		'refund_note'   => 'If places sell out first, everyone is refunded.',
+		'secured_title' => 'Place secured',
+		'secured_sub'   => '{team} · {paid} of {n} paid',
+		'full_title'    => 'Places are full',
+		'full_lead'     => '{team} didn’t reach {min} paid players in time.',
+		'refunded'      => 'Your {amount} has been refunded.',
+		'waitlist_btn'  => 'Join the waiting list',
+		'waitlisted'    => 'You’re on the waiting list.',
+		'sold_title'    => 'All places taken',
+		'sold_lead'     => 'Join the waiting list for the next season.',
+		'not_open'      => 'Places aren’t open yet.',
+		'already_paid'  => 'You’re already paid for.',
+		'remind_subject' => 'Pay your £{price} to secure {team}’s place',
+		'remind_body'   => "Hi {first_name},\n\n{from} has started paying for {team}’s place in the Eastwood FC 5-a-side league. The place is secured once enough of the team has paid.\n\nPay your £{price} here:\n{link}\n\nThanks,\nEastwood FC",
 		// Errors.
 		'need_email'    => 'We need an email to tell you on.',
 		'need_team'     => 'We need a team name.',
@@ -269,12 +303,13 @@ function ew_fives_shortcode( $atts ) {
 	$team = $cap ? (string) get_post_meta( $cap, '_ewt_team', true ) : '';
 	$join = '' !== $team;
 
-	$keys  = array( 'need_team', 'need_name', 'need_email', 'need_phone', 'failed', 'bad_code', 'done_of', 'joined', 'players', 'player_one', 'in_lead', 'invite_msg', 'copied', 'open_now', 'min', 'max', 'join_title' );
+	$keys  = array( 'need_team', 'need_name', 'need_email', 'need_phone', 'failed', 'bad_code', 'done_of', 'joined', 'players', 'player_one', 'in_lead', 'invite_msg', 'copied', 'open_now', 'min', 'max', 'join_title', 'price', 'claim_sub', 'claim_lead', 'need_title', 'wait_sub', 'paid_label', 'unpaid_label', 'you', 'reminded', 'secured_sub', 'full_lead', 'refunded', 'waitlisted', 'already_paid', 'secured_title', 'full_title', 'wait_title' );
 	$words = array(
 		'join'  => $join ? $code : '',
 		'team'  => $team,
 		'rest'  => esc_url_raw( rest_url( 'eastwood/v1/fives' ) ),
 		'opens' => ew_fives_opens_ms( $a['opens'] ),
+		'sold'  => function_exists( 'ew_fives_sold_out' ) && ew_fives_is_open( $a ) && ew_fives_sold_out( $a ) ? 1 : 0,
 	);
 	foreach ( $keys as $k ) {
 		$words[ $k ] = (string) $a[ $k ];
@@ -288,6 +323,10 @@ function ew_fives_shortcode( $atts ) {
 	$share  = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 
 	$head = $join ? str_replace( '{team}', $team, (string) $a['join_title'] ) : (string) $a['form_title'];
+	$sold = ! empty( $words['sold'] );
+	if ( $sold && ! $join ) {
+		$head = (string) $a['sold_title'];
+	}
 
 	$h = '<section class="ewf" data-page="' . (int) ( $post ? $post->ID : 0 ) . '">';
 
@@ -306,7 +345,11 @@ function ew_fives_shortcode( $atts ) {
 	}
 
 	// Step one: email.
-	$h .= ew_optin_step_one( 'ewf', array_merge( $a, array( 'form_title' => $head ) ) );
+	if ( $sold && ! $join ) {
+		$h .= '<p class="ewf-lead ewf-sold-lead">' . esc_html( $a['sold_lead'] ) . '</p>';
+	}
+	$h .= ew_optin_step_one( 'ewf', array_merge( $a, array( 'form_title' => $head ), $sold && ! $join ? array( 'send' => $a['waitlist_btn'] ) : array() ) );
+	$h .= '<p class="ewf-lead" data-ewf-waited hidden>' . esc_html( $a['waitlisted'] ) . '</p>';
 	if ( '' !== trim( (string) $a['legal'] ) ) {
 		$h .= '<p class="ewf-legal">' . esc_html( $a['legal'] ) . ' <button type="button" class="ewf-i" aria-label="' . esc_attr( $a['legal_tip'] ) . '" aria-expanded="false" data-ewf-i>' . $info . '</button></p>';
 		$h .= '<p class="ewf-tip" data-ewf-tip hidden>' . esc_html( $a['legal_tip'] ) . ( '' !== trim( (string) $a['legal_url'] ) ? ' <a href="' . esc_url( $a['legal_url'] ) . '">' . esc_html( $a['legal_link'] ) . '</a>' : '' ) . '</p>';
@@ -363,6 +406,17 @@ function ew_fives_shortcode( $atts ) {
 	$h .= '<button type="button" class="ewf-task" data-ewf-task="invite"><span class="ewf-dot">' . $tick . '</span><span class="ewf-task-t">' . esc_html( $a['task_invite'] ) . '</span><span class="ewf-task-s" data-ewf-joined></span>' . $chev . '</button>';
 	$h .= '</div>';
 	$h .= '<p class="ewf-lead" data-ewf-in-lead hidden>' . esc_html( $a['in_lead'] ) . '</p>';
+	// Once places open: where the team stands.
+	$h .= '<div class="ewf-state" data-ewf-state hidden>';
+	$h .= '<p class="ewf-state-h" data-ewf-state-h></p><p class="ewf-state-s" data-ewf-state-s></p>';
+	$h .= '<div class="ewf-rows" data-ewf-rows></div>';
+	$h .= '<p class="ewf-state-s" data-ewf-state-note></p>';
+	$h .= '<button type="button" class="ewf-btn ewf-ghost" data-ewf-remind hidden>' . esc_html( $a['remind_btn'] ) . '</button>';
+	$h .= '<button type="button" class="ewf-btn ewf-ghost" data-ewf-waitlist hidden>' . esc_html( $a['waitlist_btn'] ) . '</button>';
+	$h .= '<p class="ewf-state-s" data-ewf-state-msg></p>';
+	$h .= '</div>';
+	$h .= '<button type="button" class="ewf-btn" data-ewf-claim hidden>' . esc_html( $a['claim_btn'] ) . '</button>';
+	$h .= '<p class="ewf-note ewf-mid" data-ewf-refund-note hidden>' . esc_html( $a['refund_note'] ) . '</p>';
 	$h .= '<p class="ewf-count-p" data-ewf-count-p></p>';
 	$h .= '<div class="ewf-pitch" data-ewf-pitch></div>';
 	$h .= '<p class="ewf-squad">' . esc_html( $a['squad_note'] ) . '</p>';
@@ -370,6 +424,22 @@ function ew_fives_shortcode( $atts ) {
 	$h .= '<p class="ewf-copied" data-ewf-copied hidden></p>';
 	$h .= '</div>';
 
+	// Claiming a place: who pays.
+	$h .= '<div class="ewf-pane" data-ewf-pane="claim" hidden>';
+	$h .= '<p class="ewf-head">' . esc_html( $a['claim_title'] ) . '</p>';
+	$h .= '<p class="ewf-lead" data-ewf-claim-sub></p>';
+	$h .= '<p class="ewf-note ewf-claim-lead" data-ewf-claim-lead></p>';
+	$h .= '<div class="ewf-need" data-ewf-need hidden><p class="ewf-state-h" data-ewf-need-h></p><p class="ewf-state-s">' . esc_html( $a['need_lead'] ) . '</p>';
+	$h .= '<button type="button" class="ewf-btn ewf-white" data-ewf-need-invite>' . $share . esc_html( $a['invite_btn'] ) . '</button>';
+	$h .= '<button type="button" class="ewf-btn ewf-ghost" data-ewf-need-close>' . esc_html( $a['not_now'] ) . '</button></div>';
+	$h .= '<div data-ewf-opts>';
+	$h .= '<label class="ewf-opt"><input type="radio" name="ewfWho" value="me" checked><span class="ewf-opt-t">' . esc_html( $a['pay_me'] ) . '</span><span class="ewf-opt-p" data-ewf-p-me></span></label>';
+	$h .= '<label class="ewf-opt" data-ewf-opt-all><input type="radio" name="ewfWho" value="all"><span class="ewf-opt-t">' . esc_html( $a['pay_all'] ) . '</span><span class="ewf-opt-p" data-ewf-p-all></span></label>';
+	$h .= '<div class="ewf-total"><span>' . esc_html( $a['today'] ) . '</span><span data-ewf-total></span></div>';
+	$h .= '<p class="ewf-err" role="alert" data-ewf-err7></p>';
+	$h .= '<button type="button" class="ewf-btn" data-ewf-pay>' . esc_html( $a['pay_btn'] ) . '</button>';
+	$h .= '<button type="button" class="ewf-skip" data-ewf-go="team">' . esc_html( $a['not_now'] ) . '</button>';
+	$h .= '</div></div>';
 	$h .= '</form>';
 	$h .= '<script type="application/json" class="ewf-words">' . wp_json_encode( $words ) . '</script>';
 	return $h . '</section>';
@@ -545,7 +615,7 @@ add_action( 'rest_api_init', function () {
 			if ( ! $id ) {
 				return new WP_REST_Response( array( 'ok' => 0 ), 404 );
 			}
-			return ew_fives_answer( $id );
+			return ew_fives_answer( $id, true );
 		},
 	) );
 
@@ -578,12 +648,16 @@ add_action( 'rest_api_init', function () {
 } );
 
 /** What the page needs once someone is in: their team, and their claim to come back with. */
-function ew_fives_answer( $id ) {
+function ew_fives_answer( $id, $check = false ) {
+	if ( $check && function_exists( 'ew_fives_settle' ) && ew_fives_sq_ready() ) {
+		ew_fives_settle( $id );
+	}
 	$out  = function_exists( 'ew_optin_finished' ) ? ew_optin_finished( $id ) : array( 'ok' => 1 );
 	$code = (string) get_post_meta( $id, '_ewt_team_code', true );
 	$cap  = 'captain' === get_post_meta( $id, '_ewt_fives_role', true ) ? $id : ew_fives_team( $code );
 	$out['role'] = (string) get_post_meta( $id, '_ewt_fives_role', true );
 	$out['team'] = $cap ? ew_fives_info( $cap ) : null;
+	$out['pay']  = function_exists( 'ew_fives_pay_state' ) ? ew_fives_pay_state( $id ) : null;
 	return $out;
 }
 
@@ -720,7 +794,7 @@ function ew_fives_admin() {
 	$caps = ew_fives_captains();
 	echo '<div class="wrap"><h1>5-a-side teams</h1>';
 	echo '<p>' . esc_html( sprintf( 'Teams registered: %d.', count( $caps ) ) ) . '</p>';
-	echo '<table class="widefat striped"><thead><tr><th>#</th><th>Team</th><th>Status</th><th>Captain</th><th>Email</th><th>Mobile</th><th>Players joined</th><th>Invite link</th><th>Entered</th></tr></thead><tbody>';
+	echo '<table class="widefat striped"><thead><tr><th>#</th><th>Team</th><th>Status</th><th>Captain</th><th>Email</th><th>Mobile</th><th>Players joined</th><th>Invite link</th><th>Entered</th><th>Paid for</th></tr></thead><tbody>';
 	$n = 0;
 	foreach ( $caps as $id ) {
 		$n++;
@@ -729,7 +803,8 @@ function ew_fives_admin() {
 		foreach ( ew_fives_players( $code ) as $pid ) {
 			$players[] = (string) get_post_meta( $pid, '_ewt_name', true );
 		}
-		$list = 'waiting' === get_post_meta( $id, '_ewt_fives_list', true ) ? 'Waiting list' : 'Registered';
+		$lst  = (string) get_post_meta( $id, '_ewt_fives_list', true );
+		$list = 'place' === $lst ? 'Place secured' : ( 'out' === $lst ? 'No place (refunded)' : ( 'waiting' === $lst ? 'Waiting list' : 'Registered' ) );
 		echo '<tr><td>' . (int) $n . '</td>';
 		echo '<td><strong>' . esc_html( (string) get_post_meta( $id, '_ewt_team', true ) ) . '</strong></td>';
 		echo '<td>' . esc_html( $list ) . '</td>';
@@ -738,12 +813,18 @@ function ew_fives_admin() {
 		echo '<td>' . esc_html( (string) get_post_meta( $id, '_ewt_phone', true ) ) . '</td>';
 		echo '<td>' . esc_html( count( $players ) . ( $players ? ': ' . implode( ', ', $players ) : '' ) ) . '</td>';
 		echo '<td><code>' . esc_html( ew_fives_link( $id ) ) . '</code></td>';
-		echo '<td>' . esc_html( get_the_date( 'j M, H:i', $id ) ) . '</td></tr>';
+		echo '<td>' . esc_html( get_the_date( 'j M, H:i', $id ) ) . '</td>';
+		$paid = function_exists( 'ew_fives_covered' ) ? count( array_filter( ew_fives_members( $id ), 'ew_fives_covered' ) ) : 0;
+		echo '<td>' . esc_html( $paid . ' of ' . ( count( $players ) + 1 ) ) . '</td></tr>';
 	}
 	if ( ! $caps ) {
-		echo '<tr><td colspan="9">No teams yet.</td></tr>';
+		echo '<tr><td colspan="10">No teams yet.</td></tr>';
 	}
-	echo '</tbody></table></div>';
+	echo '</tbody></table>';
+	if ( function_exists( 'ew_fives_admin_square' ) ) {
+		ew_fives_admin_square();
+	}
+	echo '</div>';
 }
 
 /* --- Emails ------------------------------------------------------------ */
@@ -853,7 +934,7 @@ function ew_fives_css() {
 .ewf .ewf-task.is-done .ewf-dot{background:#fff;color:#000}
 .ewf .ewf-task.is-done .ewf-task-t{font-weight:500;color:rgba(255,255,255,.55);text-decoration:line-through}
 .ewf .ewf-tasks{margin:0 0 20px}
-.ewf .ewf-count-p{margin:0 0 8px;font-size:15px;font-weight:700;color:#fff}
+.ewf .ewf-count-p{margin:16px 0 8px;font-size:15px;font-weight:700;color:#fff}
 .ewf .ewf-pitch{position:relative;width:100%;aspect-ratio:366/340;border-radius:12px;background:#2A8049;overflow:hidden}
 .ewf .ewf-pitch:before{content:"";position:absolute;inset:12px;border:1.5px solid rgba(255,255,255,.35);border-radius:4px}
 .ewf .ewf-pitch:after{content:"";position:absolute;left:12px;right:12px;top:50%;height:1.5px;background:rgba(255,255,255,.35)}
@@ -865,6 +946,26 @@ function ew_fives_css() {
 .ewf .ewf-spot-n{font-size:12px;line-height:16px;font-weight:700;color:#fff;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:88px}
 .ewf .ewf-squad{margin:12px 0 0;text-align:center;font-size:14px;line-height:20px;color:rgba(255,255,255,.75)}
 .ewf .ewf-copied{margin:10px 0 0;text-align:center;font-size:14px;color:#fff;overflow-wrap:anywhere}
+.ewf .ewf-state{margin:0 0 16px;padding:14px 14px 16px;border:1px solid rgba(255,255,255,.16);border-radius:8px}
+.ewf .ewf-state-h{margin:0;font-family:Anton,Impact,sans-serif;font-size:22px;line-height:26px;text-transform:uppercase;color:#fff}
+.ewf .ewf-state-s{margin:6px 0 0;font-size:14px;line-height:20px;color:rgba(255,255,255,.75)}
+.ewf .ewf-state-s:empty{display:none}
+.ewf .ewf-rows{margin:10px 0 0}
+.ewf .ewf-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid rgba(255,255,255,.12)}
+.ewf .ewf-row-av{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:#CC0000;border:2px solid #fff;font-size:12px;font-weight:700;color:#fff}
+.ewf .ewf-row-n{flex:1;font-size:15px;font-weight:700;color:#fff}
+.ewf .ewf-row-s{font-size:13px;color:rgba(255,255,255,.55)}
+.ewf .ewf-row-s.is-paid{color:#fff;font-weight:700}
+.ewf .ewf-mid{text-align:center}
+.ewf .ewf-need{margin:4px 0 0;padding:14px;border:1px solid rgba(255,255,255,.16);border-radius:8px}
+.ewf .ewf-claim-lead{margin:0 0 14px}
+.ewf .ewf-opt{display:flex;align-items:center;gap:12px;padding:16px 14px;margin:0 0 10px;border:1.5px solid #3d3d3f;border-radius:8px;cursor:pointer}
+.ewf .ewf-opt:has(input:checked){border-color:#fff}
+.ewf .ewf-opt input{width:18px;height:18px;margin:0;accent-color:#CC0000}
+.ewf .ewf-opt-t{flex:1;font-size:16px;font-weight:700;color:#fff}
+.ewf .ewf-opt-p{font-family:Anton,Impact,sans-serif;font-size:20px;color:#fff}
+.ewf .ewf-total{display:flex;justify-content:space-between;margin:14px 0 0;padding:12px 0 0;border-top:1px solid rgba(255,255,255,.12);font-size:15px;font-weight:700;color:#fff}
+.ewf .ewf-skip{display:block;margin:12px auto 0;border:0;background:none;color:#9a9aa3;font:inherit;font-size:15px;text-decoration:underline;cursor:pointer;padding:4px 8px}
 .ewf-form,.ewf .ewf-count{scroll-margin-top:100px}
 @media (max-width:420px){.ewf .ewf-spot{width:70px;margin-left:-35px}.ewf .ewf-av{width:40px;height:40px;font-size:13px}.ewf .ewf-count-n{font-size:30px;line-height:34px}}
 CSS;
@@ -885,7 +986,7 @@ function ew_fives_js() {
  function view(v){
   form.setAttribute('data-view', v);
   one.hidden = v !== 'email'; two.hidden = v !== 'details';
-  ['choose','code','check','team'].forEach(function(n){ pane(n).hidden = n !== v; });
+  ['choose','code','check','team','claim'].forEach(function(n){ pane(n).hidden = n !== v; });
   count.hidden = v !== 'email';
   if(v !== 'email'){ try{ form.scrollIntoView({behavior:'smooth', block:'start'}); }catch(e){} }
  }
@@ -916,6 +1017,7 @@ function ew_fives_js() {
   setTimeout(tick, 1000);
  }
  tick();
+ if(W.sold) count.hidden = true;
 
  /* The pitch: everyone in the team, then empty places up to the squad size. */
  var SPOTS = [[26,16],[50,16],[74,16],[38,38],[62,38],[38,64],[62,64],[26,86],[50,86],[74,86]];
@@ -950,11 +1052,98 @@ function ew_fives_js() {
   q('[data-ewf-joined]').textContent = fill(W.joined, {n: n});
   q('[data-ewf-count-p]').textContent = n === 1 ? W.player_one : fill(W.players, {n: n});
   pitch(pane('team').querySelector('[data-ewf-pitch]'), t.players || []);
+  state(x);
   view('team');
  }
 
+ /* Once places open: claim, waiting for payments, secured, or full. */
+ function money(p){ p = +p || 0; return '£' + (p % 1 ? p.toFixed(2) : String(p)); }
+ function state(x){
+  var P = x.pay || {}, t = x.team || {}, box = q('[data-ewf-state]'), claim = q('[data-ewf-claim]');
+  var rows = q('[data-ewf-rows]'), remind = q('[data-ewf-remind]'), wl = q('[data-ewf-waitlist]');
+  var map = {team: t.name || '', n: t.count || 0, min: P.min || W.min, paid: P.paid || 0, price: P.price || W.price};
+  box.hidden = true; claim.hidden = true; remind.hidden = true; wl.hidden = true; rows.innerHTML = '';
+  q('[data-ewf-refund-note]').hidden = true; q('[data-ewf-state-note]').textContent = ''; q('[data-ewf-state-msg]').textContent = '';
+  if(!P.open) return;
+  var h = q('[data-ewf-state-h]'), s = q('[data-ewf-state-s]');
+  if(P.list === 'place'){
+   box.hidden = false; h.textContent = W.secured_title; s.textContent = fill(W.secured_sub, map);
+  } else if(P.list === 'out' || P.sold){
+   box.hidden = false; h.textContent = W.full_title; s.textContent = fill(W.full_lead, map);
+   if(P.refunded) q('[data-ewf-state-note]').textContent = fill(W.refunded, {amount: money(P.refunded / 100)});
+   if(P.waiting) q('[data-ewf-state-msg]').textContent = W.waitlisted; else wl.hidden = false;
+  } else if(P.paid > 0){
+   box.hidden = false; h.textContent = W.wait_title; s.textContent = fill(W.wait_sub, map);
+   q('[data-ewf-refund-note]').hidden = false;
+   remind.hidden = false;
+   if(!P.me_paid) claim.hidden = false;
+  } else {
+   claim.hidden = false;
+  }
+  if(!box.hidden && P.list !== 'out' && !P.sold){
+   (P.rows || []).forEach(function(r){
+    var d = document.createElement('div'); d.className = 'ewf-row';
+    var av = document.createElement('span'); av.className = 'ewf-row-av'; av.textContent = r.i;
+    var n = document.createElement('span'); n.className = 'ewf-row-n'; n.textContent = r.n + (r.me ? ' ' + W.you : '');
+    var st = document.createElement('span'); st.className = 'ewf-row-s' + (r.paid ? ' is-paid' : ''); st.textContent = r.paid ? W.paid_label : W.unpaid_label;
+    d.appendChild(av); d.appendChild(n); d.appendChild(st); rows.appendChild(d);
+   });
+  }
+ }
+
+ /* Claim: pay for yourself, or for everyone not yet paid for. */
+ function claimView(){
+  var P = me.pay || {}, t = me.team || {}, price = +P.price || +W.price || 5;
+  var left = (P.rows || []).filter(function(r){ return !r.paid; }).length;
+  q('[data-ewf-claim-sub]').textContent = fill(W.claim_sub, {team: t.name || '', n: t.count || 0});
+  q('[data-ewf-claim-lead]').textContent = fill(W.claim_lead, {price: price});
+  q('[data-ewf-p-me]').textContent = money(price);
+  q('[data-ewf-p-all]').textContent = money(price * left);
+  q('[data-ewf-opt-all]').hidden = left < 2;
+  var need = (t.count || 0) < (+P.min || +W.min || 5);
+  q('[data-ewf-need]').hidden = !need;
+  q('[data-ewf-need-h]').textContent = fill(W.need_title, {min: P.min || W.min});
+  q('[data-ewf-opts]').hidden = need;
+  root.querySelector('input[name=ewfWho][value=me]').checked = true;
+  total();
+  q('[data-ewf-err7]').textContent = '';
+  view('claim');
+ }
+ function total(){
+  var all = root.querySelector('input[name=ewfWho][value=all]').checked;
+  q('[data-ewf-total]').textContent = (all ? q('[data-ewf-p-all]') : q('[data-ewf-p-me]')).textContent;
+ }
+ root.querySelectorAll('input[name=ewfWho]').forEach(function(r){ r.addEventListener('change', total); });
+ q('[data-ewf-claim]').addEventListener('click', claimView);
+ q('[data-ewf-need-close]').addEventListener('click', function(){ view('team'); });
+ q('[data-ewf-need-invite]').addEventListener('click', function(){ invite(); });
+ q('[data-ewf-pay]').addEventListener('click', function(){
+  var b = this, err = q('[data-ewf-err7]'), who = root.querySelector('input[name=ewfWho][value=all]').checked ? 'all' : 'me';
+  b.disabled = true; err.textContent = '';
+  call('POST', '/pay', {claim: me.claim, who: who}).then(function(x){
+   if(!x.ok || !x.j.url){ b.disabled = false; err.textContent = (x.j && x.j.message) || W.failed; return; }
+   location.href = x.j.url;
+  }).catch(function(){ b.disabled = false; err.textContent = W.failed; });
+ });
+ q('[data-ewf-remind]').addEventListener('click', function(){
+  var b = this; b.disabled = true;
+  call('POST', '/remind', {claim: me.claim}).then(function(x){ q('[data-ewf-state-msg]').textContent = (x.j && x.j.message) || W.reminded; }).catch(function(){ b.disabled = false; });
+ });
+ q('[data-ewf-waitlist]').addEventListener('click', function(){
+  var b = this; b.disabled = true;
+  call('POST', '/wait', {claim: me.claim}).then(function(x){ if(x.ok){ b.hidden = true; q('[data-ewf-state-msg]').textContent = W.waitlisted; } else b.disabled = false; }).catch(function(){ b.disabled = false; });
+ });
+
  /* Steps one and two: email, then you. */
- var O = window.ewOptin ? ewOptin(root, W, {open: function(){ view('details'); }}) : {bid: 0, key: '', email: ''};
+ var O = window.ewOptin ? ewOptin(root, W, {open: function(o){
+  if(W.sold && !W.join){
+   call('POST', '/wait', {bid: o.bid, key: o.key}).then(function(x){
+    if(x.ok){ if(O.done) O.done(); one.hidden = true; two.hidden = true; q('[data-ewf-waited]').hidden = false; }
+   });
+   one.hidden = false; two.hidden = true; return;
+  }
+  view('details');
+ }}) : {bid: 0, key: '', email: ''};
  var err2 = q('[data-ewf-err2]');
  function you(){ return {page: page, bid: O.bid, key: O.key, email: O.email, name: val('ewfName'), phone: val('ewfPhone')}; }
  function enter(code, btn, err){
