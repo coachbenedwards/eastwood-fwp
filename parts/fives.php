@@ -501,9 +501,54 @@ add_action( 'template_redirect', function () {
 
 /* --- The admin list ---------------------------------------------------- */
 
+/*
+ * 5-a-side has its own place in the admin menu, apart from Bookings. Teams
+ * and players are still kept on the same record underneath (the email-first
+ * step, the emails and the app account all read it), but they are left out
+ * of the Bookings list and its spreadsheet so the two never mix.
+ */
 add_action( 'admin_menu', function () {
-	add_submenu_page( 'edit.php?post_type=ewt_booking', '5-a-side teams', '5-a-side', 'edit_posts', 'ew-fives', 'ew_fives_admin' );
+	add_menu_page( '5-a-side teams', '5-a-side', 'edit_posts', 'ew-fives', 'ew_fives_admin', 'dashicons-groups', 27 );
 }, 30 );
+
+/** The query rule that leaves 5-a-side out of a list of bookings. */
+function ew_fives_not_fives() {
+	return array(
+		'relation' => 'AND',
+		array(
+			'relation' => 'OR',
+			array( 'key' => '_ewt_form', 'compare' => 'NOT EXISTS' ),
+			array( 'key' => '_ewt_form', 'value' => 'fives', 'compare' => '!=' ),
+		),
+		array(
+			'relation' => 'OR',
+			array( 'key' => '_ewt_status', 'compare' => 'NOT EXISTS' ),
+			array( 'key' => '_ewt_status', 'value' => 'fives', 'compare' => '!=' ),
+		),
+	);
+}
+
+add_action( 'pre_get_posts', function ( $q ) {
+	if ( ! is_admin() || ! $q->is_main_query() || 'ewt_booking' !== $q->get( 'post_type' ) ) {
+		return;
+	}
+	global $pagenow;
+	if ( 'edit.php' !== $pagenow ) {
+		return;
+	}
+	$mq   = (array) $q->get( 'meta_query' );
+	$mq[] = ew_fives_not_fives();
+	$q->set( 'meta_query', $mq );
+} );
+
+// Opening a 5-a-side player's record keeps the 5-a-side menu lit, not Bookings.
+add_filter( 'parent_file', function ( $file ) {
+	global $post, $pagenow;
+	if ( 'post.php' === $pagenow && $post && 'ewt_booking' === $post->post_type && ew_fives_booking( $post->ID ) ) {
+		return 'ew-fives';
+	}
+	return $file;
+} );
 
 function ew_fives_admin() {
 	$caps = ew_fives_captains();

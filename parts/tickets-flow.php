@@ -103,7 +103,11 @@ add_action( 'admin_post_ewt_bookings_csv', function () {
 	header( 'Content-Disposition: attachment; filename="bookings-' . gmdate( 'Y-m-d' ) . '.csv"' );
 	$out = fopen( 'php://output', 'w' );
 	fputcsv( $out, array( 'Started', 'Name', 'Email', 'Event', 'Tickets', 'Extra', 'Status', 'Paid' ) );
-	foreach ( get_posts( array( 'post_type' => 'ewt_booking', 'post_status' => 'any', 'numberposts' => -1 ) ) as $b ) {
+	$csv_q = array( 'post_type' => 'ewt_booking', 'post_status' => 'any', 'numberposts' => -1 );
+	if ( function_exists( 'ew_fives_not_fives' ) ) {
+		$csv_q['meta_query'] = ew_fives_not_fives(); // phpcs:ignore WordPress.DB.SlowDBQuery
+	}
+	foreach ( get_posts( $csv_q ) as $b ) {
 		$m = function ( $k ) use ( $b ) {
 			return (string) get_post_meta( $b->ID, '_ewt_' . $k, true );
 		};
