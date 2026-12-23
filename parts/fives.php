@@ -439,7 +439,10 @@ function ew_fives_shortcode( $atts ) {
 	$h .= '<p class="ewf-err" role="alert" data-ewf-err7></p>';
 	$h .= '<button type="button" class="ewf-btn" data-ewf-pay>' . esc_html( $a['pay_btn'] ) . '</button>';
 	$h .= '<button type="button" class="ewf-skip" data-ewf-go="team">' . esc_html( $a['not_now'] ) . '</button>';
-	$h .= '</div></div>';
+	$h .= '</div>';
+	$h .= '<div class="ewf-mount" data-ewf-mount hidden></div>';
+	$h .= '<button type="button" class="ewf-skip" data-ewf-mount-back hidden>' . esc_html( $a['not_now'] ) . '</button>';
+	$h .= '</div>';
 	$h .= '</form>';
 	$h .= '<script type="application/json" class="ewf-words">' . wp_json_encode( $words ) . '</script>';
 	return $h . '</section>';
@@ -649,7 +652,7 @@ add_action( 'rest_api_init', function () {
 
 /** What the page needs once someone is in: their team, and their claim to come back with. */
 function ew_fives_answer( $id, $check = false ) {
-	if ( $check && function_exists( 'ew_fives_settle' ) && ew_fives_sq_ready() ) {
+	if ( $check && function_exists( 'ew_fives_settle' ) && ew_fives_pay_ready() ) {
 		ew_fives_settle( $id );
 	}
 	$out  = function_exists( 'ew_optin_finished' ) ? ew_optin_finished( $id ) : array( 'ok' => 1 );
@@ -852,6 +855,7 @@ function ew_fives_css() {
 	return <<<'CSS'
 .ewf{font-family:"Instrument Sans",system-ui,sans-serif;color:#fff;max-width:640px;margin:0 auto}
 .ewf *{box-sizing:border-box}
+.ewf .ewf-mount{margin:16px 0 0;background:#fff;border-radius:8px;overflow:hidden;min-height:120px}
 .ewf [hidden]{display:none!important}
 .ewf .ewf-count{margin:0 0 18px}
 .ewf .ewf-count-h{margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#fff}
@@ -1082,12 +1086,17 @@ function ew_fives_js() {
  q('[data-ewf-claim]').addEventListener('click', claimView);
  q('[data-ewf-need-close]').addEventListener('click', function(){ view('team'); });
  q('[data-ewf-need-invite]').addEventListener('click', function(){ invite(); });
+ var ewfCo = null;
+ function coClose(){ if(ewfCo){ try{ ewfCo.destroy(); }catch(e){} ewfCo = null; } var m = q('[data-ewf-mount]'); m.innerHTML = ''; m.hidden = true; q('[data-ewf-mount-back]').hidden = true; q('[data-ewf-opts]').hidden = false; q('[data-ewf-pay]').disabled = false; }
+ q('[data-ewf-mount-back]').addEventListener('click', coClose);
  q('[data-ewf-pay]').addEventListener('click', function(){
   var b = this, err = q('[data-ewf-err7]'), who = root.querySelector('input[name=ewfWho][value=all]').checked ? 'all' : 'me';
   b.disabled = true; err.textContent = '';
   call('POST', '/pay', {claim: me.claim, who: who}).then(function(x){
-   if(!x.ok || !x.j.url){ b.disabled = false; err.textContent = (x.j && x.j.message) || W.failed; return; }
-   location.href = x.j.url;
+   if(!x.ok || !x.j.secret || !window.Stripe){ b.disabled = false; err.textContent = (x.j && x.j.message) || W.failed; return; }
+   var mount = q('[data-ewf-mount]'), st = window.Stripe(x.j.pk), make = st.createEmbeddedCheckoutPage || st.initEmbeddedCheckout;
+   q('[data-ewf-opts]').hidden = true; mount.hidden = false; q('[data-ewf-mount-back]').hidden = false;
+   make.call(st, {clientSecret: x.j.secret}).then(function(c){ ewfCo = c; c.mount(mount); }).catch(function(){ b.disabled = false; err.textContent = W.failed; });
   }).catch(function(){ b.disabled = false; err.textContent = W.failed; });
  });
  q('[data-ewf-remind]').addEventListener('click', function(){
@@ -1209,7 +1218,12 @@ add_action( 'wp_enqueue_scripts', function () {
 	wp_register_style( 'ew-fives', false, array(), EW_FWP_VERSION );
 	wp_enqueue_style( 'ew-fives' );
 	wp_add_inline_style( 'ew-fives', ew_fives_css() );
-	wp_register_script( 'ew-fives', '', array(), EW_FWP_VERSION, true );
+	$deps = array();
+	if ( function_exists( 'ew_fives_pay_ready' ) && ew_fives_pay_ready() ) {
+		wp_enqueue_script( 'stripe-js', 'https://js.stripe.com/v3/', array(), null, true ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
+		$deps[] = 'stripe-js';
+	}
+	wp_register_script( 'ew-fives', '', $deps, EW_FWP_VERSION, true );
 	wp_enqueue_script( 'ew-fives' );
 	wp_add_inline_script( 'ew-fives', ( function_exists( 'ew_optin_js' ) ? ew_optin_js() : '' ) . ew_fives_js() );
 }, 22 );

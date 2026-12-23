@@ -1,13 +1,13 @@
 <?php
 /**
- * Paying for a 5-a-side place, through Square's own checkout page.
+ * Paying for a 5-a-side place, through Stripe, on the page.
  *
  * Once places open (the block's "opens" field), anyone in a team with at
  * least the minimum number of players (the "min" field) can pay: for
  * themselves (the "price" field, £5), or for everyone in the team not yet
- * paid for (price x that many). The site asks Square for a checkout page
- * (Square's Checkout API: card, Apple Pay and Google Pay all show there),
- * sends them to it, and Square sends them back to the team page.
+ * paid for (price x that many). Stripe's own payment form opens inside
+ * the claim panel on the page, the same embedded checkout as tickets and
+ * shirts, and Stripe sends them back to the team page once paid.
  *
  * The rules, as Ben set them (23 Dec 2026):
  *   - a team's place is secured once the minimum number of its players
@@ -17,10 +17,10 @@
  *   - if places sell out before a team is secured, every payment for that
  *     team is refunded in full, straight away.
  *
- * Square money goes to the website's Square account (Settings -> Eastwood
- * FWP -> Square), the same one the shop uses: Eastwood Ventures.
+ * The money goes to the website's Stripe account (Settings -> Eastwood
+ * FWP -> Stripe), the same one tickets and shirts use: Eastwood Ventures.
  *
- * A payment is checked with Square when they come back to the page, when
+ * A payment is checked with Stripe when they come back to the page, when
  * anyone opens their team, and every five minutes until it is paid.
  *
  * POST /wp-json/eastwood/v1/fives/pay     a checkout page for me or everyone
@@ -31,50 +31,63 @@
  */
 defined( 'ABSPATH' ) || exit;
 
-/* --- Square, for 5-a-side --------------------------------------------- */
+/* --- Stripe, for 5-a-side --------------------------------------------- */
 
-function ew_fives_sq() {
-	// The website's one set of Square settings (Settings -> Eastwood FWP -> Square).
-	$c = function_exists( 'ew_sq_creds' ) ? ew_sq_creds() : array( 'env' => 'live', 'token' => '', 'location_id' => '' );
+/*
+ * The website's one Stripe account (Settings -> Eastwood FWP -> Stripe),
+ * the same as tickets and shirts: Eastwood Ventures. Its Test/Live switch
+ * decides which keys are used here too.
+ */
+function ew_fives_keys() {
+	$c = function_exists( 'ew_stripe_creds' ) ? ew_stripe_creds() : array( 'env' => 'test', 'publishable' => '', 'secret' => '' );
 	return array(
-		'env'      => 'live' === $c['env'] ? 'live' : 'sandbox',
-		'token'    => (string) $c['token'],
-		'location' => (string) $c['location_id'],
+		'env' => 'live' === $c['env'] ? 'live' : 'test',
+		'pk'  => (string) $c['publishable'],
+		'sk'  => (string) $c['secret'],
 	);
 }
 
-function ew_fives_sq_ready() {
-	$c = ew_fives_sq();
-	return '' !== $c['token'] && '' !== $c['location'];
+function ew_fives_pay_ready() {
+	$k = ew_fives_keys();
+	return '' !== $k['pk'] && '' !== $k['sk'];
 }
 
-/** One call to Square with the 5-a-side account. The decoded body, or a WP_Error. */
-function ew_fives_sq_call( $method, $path, $body = null ) {
-	$c    = ew_fives_sq();
-	$base = 'live' === $c['env'] ? 'https://connect.squareup.com/v2/' : 'https://connect.squareupsandbox.com/v2/';
-	$args = array(
-		'method'  => $method,
-		'timeout' => 12,
-		'headers' => array(
-			'Authorization'  => 'Bearer ' . $c['token'],
-			'Square-Version' => defined( 'EW_SQ_API_VERSION' ) ? EW_SQ_API_VERSION : '2025-01-23',
-			'Content-Type'   => 'application/json',
-		),
+/** One call to Stripe. The decoded body, or a WP_Error. */
+function ew_fives_stripe( $method, $path, $body = array(), $idem = '' ) {
+	$k    = ew_fives_keys();
+	$head = array(
+		'Authorization'  => 'Bearer ' . $k['sk'],
+		'Stripe-Version' => '2026-03-25.dahlia',
 	);
-	if ( null !== $body ) {
-		$args['body'] = wp_json_encode( $body );
+	if ( '' !== $idem ) {
+		$head['Idempotency-Key'] = $idem;
 	}
-	$res = wp_remote_request( $base . ltrim( $path, '/' ), $args );
+	$args = array( 'method' => $method, 'timeout' => 20, 'headers' => $head );
+	if ( $body ) {
+		$args['body'] = $body;
+	}
+	$res = wp_remote_request( 'https://api.stripe.com/v1/' . ltrim( $path, '/' ), $args );
 	if ( is_wp_error( $res ) ) {
 		return $res;
 	}
-	$code = (int) wp_remote_retrieve_response_code( $res );
-	$j    = json_decode( (string) wp_remote_retrieve_body( $res ), true );
-	if ( $code >= 300 || ! is_array( $j ) ) {
-		$msg = is_array( $j ) && ! empty( $j['errors'][0]['detail'] ) ? (string) $j['errors'][0]['detail'] : 'Square answered ' . $code . '.';
-		return new WP_Error( 'ew_fives_sq', $msg );
+	$j = json_decode( (string) wp_remote_retrieve_body( $res ), true );
+	if ( ! is_array( $j ) ) {
+		return new WP_Error( 'ew_fives_stripe', 'Stripe did not answer.' );
+	}
+	if ( ! empty( $j['error'] ) ) {
+		return new WP_Error( 'ew_fives_stripe', (string) ( $j['error']['message'] ?? 'Stripe refused.' ) );
 	}
 	return $j;
+}
+
+/** Give money back on one payment. The refund id, or a WP_Error. */
+function ew_fives_refund( $payment, $amount, $key, $reason ) {
+	$r = ew_fives_stripe( 'POST', 'refunds', array(
+		'payment_intent'   => (string) $payment,
+		'amount'           => (int) $amount,
+		'metadata[reason]' => (string) $reason,
+	), (string) $key );
+	return is_wp_error( $r ) ? $r : (string) ( $r['id'] ?? '' );
 }
 
 /* --- The state of a team ---------------------------------------------- */
@@ -150,40 +163,28 @@ function ew_fives_pay_state( $id ) {
 		'me_paid'  => ew_fives_covered( $id ),
 		'refunded' => $refunded,
 		'waiting'  => 'waiting' === (string) get_post_meta( $id, '_ewt_fives_wait', true ),
-		'ready'    => ew_fives_sq_ready(),
+		'ready'    => ew_fives_pay_ready(),
 	);
 }
 
 /* --- Taking the money --------------------------------------------------- */
 
 /**
- * Check a player's unpaid checkouts with Square, and record any that are
+ * Check a player's unpaid checkouts with Stripe, and record any that are
  * paid. Then see whether their team is secured.
  */
 function ew_fives_settle( $id ) {
 	$pays    = ew_fives_payments( $id );
 	$changed = false;
 	foreach ( $pays as $k => $p ) {
-		if ( 'pending' !== ( $p['status'] ?? '' ) || empty( $p['order'] ) ) {
+		if ( 'pending' !== ( $p['status'] ?? '' ) || empty( $p['session'] ) ) {
 			continue;
 		}
-		$o = ew_fives_sq_call( 'GET', 'orders/' . rawurlencode( $p['order'] ) );
-		if ( is_wp_error( $o ) ) {
+		$cs = ew_fives_stripe( 'GET', 'checkout/sessions/' . rawurlencode( $p['session'] ) );
+		if ( is_wp_error( $cs ) || 'paid' !== ( $cs['payment_status'] ?? '' ) ) {
 			continue;
 		}
-		$pid = '';
-		foreach ( (array) ( $o['order']['tenders'] ?? array() ) as $t ) {
-			if ( ! empty( $t['payment_id'] ) ) {
-				$pid = (string) $t['payment_id'];
-			}
-		}
-		if ( '' === $pid ) {
-			continue;
-		}
-		$pay = ew_fives_sq_call( 'GET', 'payments/' . rawurlencode( $pid ) );
-		if ( is_wp_error( $pay ) || 'COMPLETED' !== ( $pay['payment']['status'] ?? '' ) ) {
-			continue;
-		}
+		$pid = (string) ( is_array( $cs['payment_intent'] ?? null ) ? ( $cs['payment_intent']['id'] ?? '' ) : ( $cs['payment_intent'] ?? '' ) );
 		$pays[ $k ]['status']  = 'paid';
 		$pays[ $k ]['payment'] = $pid;
 		$pays[ $k ]['paid_at'] = time();
@@ -199,12 +200,7 @@ function ew_fives_settle( $id ) {
 		// Somebody already paid for by someone else in the meantime: that share goes back.
 		if ( $twice && count( (array) $p['covers'] ) ) {
 			$back = (int) round( (int) $p['amount'] * $twice / count( (array) $p['covers'] ) );
-			$r    = ew_fives_sq_call( 'POST', 'refunds', array(
-				'idempotency_key' => 'ewf-twice-' . $pid,
-				'payment_id'      => $pid,
-				'amount_money'    => array( 'amount' => $back, 'currency' => 'GBP' ),
-				'reason'          => 'Player already paid for by a teammate',
-			) );
+			$r    = ew_fives_refund( $pid, $back, 'ewf-twice-' . $pid, 'Player already paid for by a teammate' );
 			if ( ! is_wp_error( $r ) ) {
 				$pays[ $k ]['amount']        = (int) $p['amount'] - $back;
 				$pays[ $k ]['part_refunded'] = $back;
@@ -274,17 +270,12 @@ function ew_fives_out( $cap ) {
 			if ( 'paid' !== ( $p['status'] ?? '' ) || empty( $p['payment'] ) ) {
 				continue;
 			}
-			$r = ew_fives_sq_call( 'POST', 'refunds', array(
-				'idempotency_key' => 'ewf-refund-' . $p['payment'],
-				'payment_id'      => $p['payment'],
-				'amount_money'    => array( 'amount' => (int) $p['amount'], 'currency' => 'GBP' ),
-				'reason'          => '5-a-side places sold out before the team was secured',
-			) );
+			$r = ew_fives_refund( $p['payment'], (int) $p['amount'], 'ewf-refund-' . $p['payment'], '5-a-side places sold out before the team was secured' );
 			if ( is_wp_error( $r ) ) {
 				$pays[ $k ]['refund_error'] = $r->get_error_message();
 			} else {
 				$pays[ $k ]['status']      = 'refunded';
-				$pays[ $k ]['refund']      = (string) ( $r['refund']['id'] ?? '' );
+				$pays[ $k ]['refund']      = (string) $r;
 				$pays[ $k ]['refunded_at'] = time();
 				foreach ( (array) $p['covers'] as $c ) {
 					delete_post_meta( (int) $c, '_ewt_fives_covered_by' );
@@ -311,7 +302,7 @@ add_action( 'init', function () {
 } );
 
 function ew_fives_sweep() {
-	if ( ! ew_fives_sq_ready() ) {
+	if ( ! ew_fives_pay_ready() ) {
 		return;
 	}
 	foreach ( ew_fives_captains() as $cap ) {
@@ -341,7 +332,7 @@ add_action( 'ew_fives_sweep', 'ew_fives_sweep' );
 add_action( 'ew_fives_sweep_cron', 'ew_fives_sweep' );
 
 add_action( 'rest_api_init', function () {
-	/* A Square checkout page, for me or for everyone not yet paid for. */
+	/* A Stripe checkout, for me or for everyone not yet paid for. */
 	register_rest_route( 'eastwood/v1', '/fives/pay', array(
 		'methods'             => 'POST',
 		'permission_callback' => '__return_true',
@@ -353,7 +344,7 @@ add_action( 'rest_api_init', function () {
 			$code = (string) get_post_meta( $id, '_ewt_team_code', true );
 			$cap  = 'captain' === get_post_meta( $id, '_ewt_fives_role', true ) ? $id : ew_fives_team( $code );
 			$a    = ew_fives_block_for( $cap );
-			if ( ! ew_fives_sq_ready() ) {
+			if ( ! ew_fives_pay_ready() ) {
 				return new WP_REST_Response( array( 'message' => $a['failed'] ), 503 );
 			}
 			if ( ! ew_fives_is_open( $a ) ) {
@@ -378,39 +369,37 @@ add_action( 'rest_api_init', function () {
 			}
 			$each   = (int) round( (float) $a['price'] * 100 );
 			$amount = $each * count( $covers );
-			$c      = ew_fives_sq();
 			$team   = (string) get_post_meta( $cap, '_ewt_team', true );
-			$back   = add_query_arg( array( 'team' => $code, 'fives_paid' => 1 ), ew_fives_link( $cap ) );
-			$res    = ew_fives_sq_call( 'POST', 'online-checkout/payment-links', array(
-				'idempotency_key'    => wp_generate_uuid4(),
-				'quick_pay'          => array(
-					'name'        => sprintf( '5-a-side: %s (%d %s)', $team, count( $covers ), 1 === count( $covers ) ? 'player' : 'players' ),
-					'price_money' => array( 'amount' => $amount, 'currency' => 'GBP' ),
-					'location_id' => $c['location'],
-				),
-				'checkout_options'   => array(
-					'redirect_url'             => $back,
-					'ask_for_shipping_address' => false,
-					'accepted_payment_methods' => array( 'apple_pay' => true, 'google_pay' => true ),
-				),
-				'pre_populated_data' => array( 'buyer_email' => (string) get_post_meta( $id, '_ewt_email', true ) ),
-				'payment_note'       => 'Eastwood 5-a-side · ' . $team . ' · ' . strtoupper( $code ),
+			$back   = add_query_arg( array( 'team' => $code, 'fives_paid' => '{CHECKOUT_SESSION_ID}' ), ew_fives_link( $cap ) );
+			$res    = ew_fives_stripe( 'POST', 'checkout/sessions', array(
+				'ui_mode'                                        => 'embedded_page',
+				'mode'                                           => 'payment',
+				'return_url'                                     => $back,
+				'customer_email'                                 => (string) get_post_meta( $id, '_ewt_email', true ),
+				'line_items[0][quantity]'                        => count( $covers ),
+				'line_items[0][price_data][currency]'            => 'gbp',
+				'line_items[0][price_data][unit_amount]'         => $each,
+				'line_items[0][price_data][product_data][name]'  => sprintf( '5-a-side: %s', $team ),
+				'payment_intent_data[description]'               => 'Eastwood 5-a-side · ' . $team . ' · ' . strtoupper( $code ),
+				'metadata[kind]'                                 => 'fives',
+				'metadata[page]'                                 => (string) get_post_meta( $cap, '_ewt_page', true ),
+				'metadata[booking]'                              => (string) $id,
+				'metadata[team]'                                 => strtoupper( $code ),
 			) );
-			if ( is_wp_error( $res ) || empty( $res['payment_link']['url'] ) ) {
+			if ( is_wp_error( $res ) || empty( $res['client_secret'] ) ) {
 				return new WP_REST_Response( array( 'message' => $a['failed'] ), 502 );
 			}
 			$pays   = ew_fives_payments( $id );
 			$pays[] = array(
-				'order'  => (string) ( $res['payment_link']['order_id'] ?? '' ),
-				'link'   => (string) ( $res['payment_link']['id'] ?? '' ),
-				'amount' => $amount,
-				'covers' => $covers,
-				'who'    => $who,
-				'status' => 'pending',
-				'at'     => time(),
+				'session' => (string) $res['id'],
+				'amount'  => $amount,
+				'covers'  => $covers,
+				'who'     => $who,
+				'status'  => 'pending',
+				'at'      => time(),
 			);
 			update_post_meta( $id, '_ewt_fives_payments', $pays );
-			return array( 'url' => (string) $res['payment_link']['url'] );
+			return array( 'secret' => (string) $res['client_secret'], 'pk' => ew_fives_keys()['pk'] );
 		},
 	) );
 
@@ -479,16 +468,14 @@ add_action( 'rest_api_init', function () {
 	) );
 } );
 
-/* --- The admin page: the Square account, and who has paid ------------- */
+/* --- The admin page: the Stripe account, and who has paid ------------- */
 
 function ew_fives_admin_square() {
-	echo '<h2>Square</h2>';
-	if ( ! ew_fives_sq_ready() ) {
-		echo '<p>Not set up: no payments can be taken until Square is set up in Settings → Eastwood FWP → Square.</p>';
+	echo '<h2>Stripe</h2>';
+	if ( ! ew_fives_pay_ready() ) {
+		echo '<p>Not set up: no payments can be taken until Stripe is set up in Settings → Eastwood FWP → Stripe.</p>';
 		return;
 	}
-	$c = ew_fives_sq();
-	$l = ew_fives_sq_call( 'GET', 'locations/' . rawurlencode( $c['location'] ) );
-	echo '<p>' . esc_html( 'Payments go to: ' . ( is_wp_error( $l ) ? 'Square says: ' . $l->get_error_message() : ( $l['location']['business_name'] ?? '' ) . ' · ' . ( $l['location']['name'] ?? '' ) . ' (' . ( 'live' === $c['env'] ? 'live' : 'sandbox' ) . ')' ) ) . '</p>';
-	echo '<p>These are the website’s Square settings, the same ones the shop uses: Settings → Eastwood FWP → Square.</p>';
+	$k = ew_fives_keys();
+	echo '<p>' . esc_html( 'Payments go to the website’s Stripe account, the same one tickets and shirts use (' . ( 'live' === $k['env'] ? 'Live' : 'Test' ) . ' mode): Settings → Eastwood FWP → Stripe.' ) . '</p>';
 }

@@ -9,7 +9,7 @@
  *   Teams         every team, filtered by where it stands, and a spreadsheet
  *   A team        its players; rename it, change a player, take one out
  *   Waiting list  everyone who asked to be told when a place comes up
- *   Payments      every Square payment; check one, refund one
+ *   Payments      every payment, through Stripe; check one, refund one
  *   Settings      when places open, the price, places, squad sizes, who is told
  *
  * Nothing here holds a second copy of a setting. When places open, the
@@ -295,7 +295,7 @@ function ew_fp_tab_overview() {
 		array( $ready, 'Teams with ' . $min . '+ players, not yet secured' ),
 		array( $players, 'Players registered' ),
 		array( $paidp, 'Players paid for' ),
-		array( ew_fp_money( $money ), 'Taken through Square' ),
+		array( ew_fp_money( $money ), 'Taken' ),
 		array( count( ew_fp_waiting() ), 'On the waiting list' ),
 		array( $when, 'Places open' ),
 	);
@@ -460,13 +460,13 @@ function ew_fp_tab_payments() {
 	}
 	echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin:10px 0 18px">';
 	wp_nonce_field( 'ewfp_sweep' );
-	echo '<input type="hidden" name="action" value="ewfp_sweep"><button class="button">Check unfinished payments with Square now</button> <span class="ewfp-muted">This also runs by itself every five minutes.</span></form>';
+	echo '<input type="hidden" name="action" value="ewfp_sweep"><button class="button">Check unfinished payments with Stripe now</button> <span class="ewfp-muted">This also runs by itself every five minutes.</span></form>';
 	ew_fp_payments_table( ew_fp_all_payments() );
 }
 
 function ew_fp_payments_table( $pays ) {
 	$st = array( 'pending' => 'Not finished', 'paid' => 'Paid', 'refunded' => 'Refunded' );
-	echo '<table class="widefat striped"><thead><tr><th>Started</th><th>Paid by</th><th>Team</th><th>For</th><th>Amount</th><th>Status</th><th>Square</th><th></th></tr></thead><tbody>';
+	echo '<table class="widefat striped"><thead><tr><th>Started</th><th>Paid by</th><th>Team</th><th>For</th><th>Amount</th><th>Status</th><th>Stripe</th><th></th></tr></thead><tbody>';
 	$any = false;
 	foreach ( $pays as $p ) {
 		$any   = true;
@@ -487,9 +487,9 @@ function ew_fp_payments_table( $pays ) {
 		echo '<td>' . esc_html( implode( ', ', $for ) ) . '</td>';
 		echo '<td>' . esc_html( ew_fp_money( $p['amount'] ?? 0 ) ) . '</td>';
 		echo '<td>' . esc_html( $state ) . '</td>';
-		echo '<td><code style="font-size:11px">' . esc_html( (string) ( $p['payment'] ?? ( $p['order'] ?? '' ) ) ) . '</code></td><td>';
+		echo '<td><code style="font-size:11px">' . esc_html( (string) ( $p['payment'] ?? ( $p['session'] ?? ( $p['order'] ?? '' ) ) ) ) . '</code></td><td>';
 		if ( 'paid' === ( $p['status'] ?? '' ) && ! empty( $p['payment'] ) ) {
-			echo '<form class="ewfp-inline" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" onsubmit="return confirm(\'Refund ' . esc_js( ew_fp_money( $p['amount'] ?? 0 ) ) . ' to ' . esc_js( (string) get_post_meta( $p['who'], '_ewt_name', true ) ) . ' through Square? This cannot be undone.\')">';
+			echo '<form class="ewfp-inline" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" onsubmit="return confirm(\'Refund ' . esc_js( ew_fp_money( $p['amount'] ?? 0 ) ) . ' to ' . esc_js( (string) get_post_meta( $p['who'], '_ewt_name', true ) ) . ' ? This cannot be undone.\')">';
 			wp_nonce_field( 'ewfp_refund_' . $p['who'] );
 			echo '<input type="hidden" name="action" value="ewfp_refund"><input type="hidden" name="who" value="' . (int) $p['who'] . '"><input type="hidden" name="key" value="' . esc_attr( (string) $p['key'] ) . '"><button class="button ewfp-danger">Refund</button></form>';
 		}
@@ -666,17 +666,12 @@ add_action( 'admin_post_ewfp_refund', function () {
 		ew_fp_done( 'That payment cannot be refunded from here.', array( 'tab' => 'payments' ), false );
 	}
 	$p = $pays[ $key ];
-	$r = ew_fives_sq_call( 'POST', 'refunds', array(
-		'idempotency_key' => 'ewf-admin-' . $p['payment'],
-		'payment_id'      => $p['payment'],
-		'amount_money'    => array( 'amount' => (int) $p['amount'], 'currency' => 'GBP' ),
-		'reason'          => 'Refunded by Eastwood FC',
-	) );
+	$r = ew_fives_refund( $p['payment'], (int) $p['amount'], 'ewf-admin-' . $p['payment'], 'Refunded by Eastwood FC' );
 	if ( is_wp_error( $r ) ) {
-		ew_fp_done( 'Square said: ' . $r->get_error_message(), array( 'tab' => 'payments' ), false );
+		ew_fp_done( 'Stripe said: ' . $r->get_error_message(), array( 'tab' => 'payments' ), false );
 	}
 	$pays[ $key ]['status']      = 'refunded';
-	$pays[ $key ]['refund']      = (string) ( $r['refund']['id'] ?? '' );
+	$pays[ $key ]['refund']      = (string) $r;
 	$pays[ $key ]['refunded_at'] = time();
 	$pays[ $key ]['refunded_by'] = get_current_user_id();
 	update_post_meta( $who, '_ewt_fives_payments', $pays );
@@ -697,7 +692,7 @@ add_action( 'admin_post_ewfp_sweep', function () {
 	if ( function_exists( 'ew_fives_sweep' ) ) {
 		ew_fives_sweep();
 	}
-	ew_fp_done( 'Checked with Square.', array( 'tab' => 'payments' ) );
+	ew_fp_done( 'Checked with Stripe.', array( 'tab' => 'payments' ) );
 } );
 
 /** Every team and player, as a spreadsheet. */
