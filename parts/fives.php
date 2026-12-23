@@ -2,7 +2,7 @@
 /**
  * The Monday 5-a-side league: entering a team, and mates joining it.
  *
- * eastwoodfc.com/5aside carries [eastwood_fives] in its hero, the way the
+ * eastwoodfc.com/5-a-side carries [eastwood_fives] in its hero, the way the
  * half time show page carries its form.
  *
  * Entering a team (the captain):
@@ -11,7 +11,7 @@
  *   3. the team's invite link, to send to their mates
  *   then the team's place in the app, or its place on the waiting list.
  *
- * Joining a team (a mate, from the captain's link: /5aside/?team=<code>):
+ * Joining a team (a mate, from the captain's link: /5-a-side/?team=<code>):
  *   1. email, 2. name and mobile, then their place in the team, in the app.
  *
  * Each person is a Booking with status "fives": the captain carries the
@@ -168,7 +168,7 @@ function ew_fives_placed() {
 /** The invite link for a team, on the page the team was entered on. */
 function ew_fives_link( $captain ) {
 	$page = (int) get_post_meta( $captain, '_ewt_page', true );
-	$url  = $page ? get_permalink( $page ) : home_url( '/5aside/' );
+	$url  = $page ? get_permalink( $page ) : home_url( '/5-a-side/' );
 	return add_query_arg( 'team', (string) get_post_meta( $captain, '_ewt_team_code', true ), $url );
 }
 
@@ -421,6 +421,33 @@ function ew_fives_answer( $id ) {
 	return $out;
 }
 
+/* --- Other ways people type the address -------------------------------- */
+
+/**
+ * Addresses that all land on /5-a-side/, keeping anything after the ?
+ * (a team's invite code, campaign tags). Lower case, no slashes.
+ */
+function ew_fives_aliases() {
+	return array(
+		'5aside', '5-aside', '5a-side', '5-a-side-league', '5aside-league', '5s', '5side', '5-side',
+		'fives', 'fives-league', 'five-a-side', 'fiveaside', 'five-aside', 'five-a-side-league',
+		'monday-league', 'monday-5-a-side', 'monday-five-a-side', '5-a-side-football', 'five-a-side-football',
+	);
+}
+
+add_action( 'template_redirect', function () {
+	if ( ! is_404() ) {
+		return;
+	}
+	$path = strtolower( trim( (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ), '/' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	if ( ! in_array( $path, ew_fives_aliases(), true ) ) {
+		return;
+	}
+	$q = (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_QUERY ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	wp_safe_redirect( home_url( '/5-a-side/' ) . ( '' !== $q ? '?' . $q : '' ), 301 );
+	exit;
+}, 1 );
+
 /* --- The admin list ---------------------------------------------------- */
 
 add_action( 'admin_menu', function () {
@@ -507,7 +534,7 @@ add_filter( 'ew_om_body', function ( $text, $key, $booking_id ) {
 		return $text;
 	}
 	$cap = ew_fives_team( (string) get_post_meta( $booking_id, '_ewt_team_code', true ) );
-	return str_replace( '{team_link}', $cap ? ew_fives_link( $cap ) : home_url( '/5aside/' ), (string) $text );
+	return str_replace( '{team_link}', $cap ? ew_fives_link( $cap ) : home_url( '/5-a-side/' ), (string) $text );
 }, 20, 3 );
 
 /* --- Look and behaviour ------------------------------------------------ */
