@@ -1,29 +1,37 @@
 <?php
 /**
- * The Monday 5-a-side league: entering a team, and mates joining it.
+ * The Monday 5-a-side league: getting a team ready before places open.
  *
  * eastwoodfc.com/5-a-side carries [eastwood_fives] in its hero, the way the
  * half time show page carries its form.
  *
- * Entering a team (the captain):
- *   1. email on its own, saved the moment Continue is pressed (optin.php)
- *   2. team name, their name and mobile
- *   3. the team's invite link, to send to their mates
- *   then the team's place in the app, or its place on the waiting list.
+ * One card, one step at a time:
+ *   1. email on its own, saved the moment Continue is pressed (optin.php),
+ *      under a countdown to when places open
+ *   2. your details: full name and mobile
+ *   3. start a new team, or join an existing one
+ *        new:  the team is made with a number for a name (Team 482913),
+ *              which whoever started it can change with the pencil
+ *        join: type the team code, check it is the right team, join
+ *   4. your team: the pitch with everyone on it, and one Invite players
+ *      button. Whoever started it also sees a two-item checklist: name
+ *      your team, and invite your players (ticked at five players).
  *
- * Joining a team (a mate, from the captain's link: /5-a-side/?team=<code>):
- *   1. email, 2. name and mobile, then their place in the team, in the app.
+ * Somebody arriving from an invite link (/5-a-side/?team=<code>) gives
+ * their email and details and goes straight into that team.
  *
- * Each person is a Booking with status "fives": the captain carries the
- * team name, the team code and whether the team has a place or is waiting;
- * a mate carries the same team code. Nothing is charged here: paying is in
- * the app, once the prices are set.
+ * Each person is a Booking with status "fives": whoever started the team
+ * carries its name and code; everyone who joined carries the same code.
+ * Nothing is charged here: places open later, and paying comes then.
  *
- * Every word the form shows is a field on the block. How many teams get a
- * place before the rest go on the waiting list is the "places" field.
+ * Every word the card shows is a field on the block. "opens" is when places
+ * open, in the site's own time (2027-01-11 19:00); blank shows dashes.
  *
- * POST /wp-json/eastwood/v1/fives   the form
- * wp-admin -> Bookings -> 5-a-side  every team, its players and its place
+ * POST /wp-json/eastwood/v1/fives          start or join a team
+ * GET  /wp-json/eastwood/v1/fives/team     a team by its code, to check it
+ * GET  /wp-json/eastwood/v1/fives/me       your own team, on coming back
+ * POST /wp-json/eastwood/v1/fives/rename   rename it (whoever started it)
+ * wp-admin -> 5-a-side                     every team and its players
  *
  * @package eastwood-fwp
  */
@@ -32,53 +40,75 @@ defined( 'ABSPATH' ) || exit;
 /** The block's fields, and what they say until someone changes them. */
 function ew_fives_defaults() {
 	return array(
+		// The countdown over the card.
+		'opens'         => '',
+		'opens_label'   => 'Places open in',
+		'open_now'      => 'Places are open',
+		'unit_days'     => 'Days',
+		'unit_hrs'      => 'Hrs',
+		'unit_min'      => 'Min',
+		'unit_sec'      => 'Sec',
 		// Step one: the email on its own.
-		'form_title'   => 'Enter your team',
-		'email_label'  => 'Your email',
-		'send'         => 'Continue',
-		'legal'        => 'We’ll email you about the 5-a-side league.',
-		'legal_tip'    => 'We’ll only use your email for the 5-a-side league and your team. You can unsubscribe at any time.',
-		'legal_link'   => 'Privacy policy',
-		'legal_url'    => 'https://eastwoodfc.com/privacy-policy/',
-		// Step two: the team.
-		'next_title'   => 'Your team',
-		'team_label'   => 'Team name',
-		'name_label'   => 'Your full name',
-		'phone_label'  => 'Your mobile',
-		'phone_note'   => 'For texts about your games.',
-		'consent'      => 'Tell me about other things on at the club',
-		'send2'        => 'Enter my team',
-		// Step three: the invite link.
-		'invite_title' => 'Get your mates in',
-		'invite_note'  => 'Send them this link. They sign up and they’re in your team.',
-		'invite_wa'    => 'Share on WhatsApp',
-		'invite_copy'  => 'Copy link',
-		'invite_copied' => 'Copied',
-		'invite_msg'   => 'Join {team} in the Eastwood FC 5-a-side league: {link}',
-		'invite_done'  => 'Done',
-		// Joining a team from an invite link.
-		'join_title'   => 'Join {team}',
-		'join_next'    => 'Your details',
-		'join_send'    => 'Join the team',
-		'bad_team'     => 'That invite link has expired. Ask your captain for a new one.',
+		'form_title'    => 'Get your team ready',
+		'email_label'   => 'Your email',
+		'send'          => 'Continue',
+		'legal'         => '',
+		'legal_tip'     => 'We’ll only use your email for the 5-a-side league and your team. You can unsubscribe at any time.',
+		'legal_link'    => 'Privacy policy',
+		'legal_url'     => 'https://eastwoodfc.com/privacy-policy/',
+		// Step two: you.
+		'details_title' => 'Your details',
+		'name_label'    => 'Full name',
+		'phone_label'   => 'Mobile number',
+		'phone_note'    => 'For game reminders, account and billing updates.',
+		'send2'         => 'Continue',
+		// Step three: start or join.
+		'choose_title'  => 'Your team',
+		'new_btn'       => 'Start new team',
+		'new_note'      => 'Name your team and invite your players.',
+		'join_btn'      => 'Join existing team',
+		'join_note'     => 'Been invited? Join with your team code.',
+		// Joining with a code.
+		'code_title'    => 'Join a team',
+		'code_label'    => 'Team code',
+		'code_hint'     => 'e.g. KB7Q2M',
+		'code_note'     => 'Enter the code from your invite link.',
+		'find'          => 'Find team',
+		'bad_code'      => 'We can’t find that team. Check the code and try again.',
+		'check_lead'    => 'Check this is your team, then join.',
+		'join_send'     => 'Join team',
+		'not_mine'      => 'Not my team',
+		// From an invite link.
+		'join_title'    => 'Join {team}',
+		'bad_team'      => 'That invite link has expired. Ask whoever sent it for a new one.',
+		// Your team.
+		'team_prefix'   => 'Team',
+		'done_of'       => '{n} of {total} done',
+		'task_name'     => 'Name your team',
+		'task_invite'   => 'Invite your players',
+		'joined'        => '{n} joined',
+		'players'       => '{n} players',
+		'player_one'    => '1 player',
+		'in_lead'       => 'You’re in. Invite anyone else who’s playing.',
+		'squad_note'    => '5-a-side, squads of up to 10.',
+		'invite_btn'    => 'Invite players',
+		'invite_msg'    => 'Join {team} in the Eastwood FC 5-a-side league: {link} (team code {code})',
+		'copied'        => 'Invite link copied',
+		'rename_save'   => 'Save',
+		'rename_cancel' => 'Cancel',
+		'min'           => '5',
+		'max'           => '10',
 		// Errors.
-		'need_email'   => 'We need an email to tell you on.',
-		'need_team'    => 'We need a team name.',
-		'need_name'    => 'We need your name.',
-		'need_phone'   => 'We need a mobile number.',
-		'failed'       => 'Something went wrong. Please try again.',
-		// The last page.
-		'app_title'    => 'Your team’s place is in the app',
-		'app_wait'     => 'You’re on the waiting list',
-		'app_join'     => 'You’re in the team',
-		'ticket_sub'   => 'Monday 5-a-side league',
-		'ticket_date'  => 'Mondays from 4 January',
-		'ticket_wait'  => 'Waiting list',
+		'need_email'    => 'We need an email to tell you on.',
+		'need_team'     => 'We need a team name.',
+		'need_name'     => 'We need your name.',
+		'need_phone'    => 'We need a mobile number.',
+		'failed'        => 'Something went wrong. Please try again.',
 		// The league.
-		'places'       => '32',
-		'event'        => 'Eastwood FC 5-a-side league',
-		'track'        => '5-a-side team',
-		'crm_hook'     => '',
+		'places'        => '32',
+		'event'         => 'Eastwood FC 5-a-side league',
+		'track'         => '5-a-side team',
+		'crm_hook'      => '',
 	);
 }
 
@@ -86,12 +116,12 @@ function ew_fives_atts( $atts ) {
 	return shortcode_atts( ew_fives_defaults(), (array) $atts, 'eastwood_fives' );
 }
 
-/** A team's code, from an invite link: letters and numbers only. */
+/** A team's code, from an invite link or typed in: letters and numbers only. */
 function ew_fives_clean_code( $code ) {
 	return substr( preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $code ) ), 0, 12 );
 }
 
-/** The captain's booking for a team code, or 0. */
+/** The booking of whoever started a team, for its code, or 0. */
 function ew_fives_team( $code ) {
 	$code = ew_fives_clean_code( $code );
 	if ( '' === $code ) {
@@ -138,7 +168,19 @@ function ew_fives_captains() {
 	) );
 }
 
-/** Every player who joined a team from its link. */
+/** A name for a new team nobody has: the prefix and six numbers. */
+function ew_fives_new_name( $prefix ) {
+	$taken = array();
+	foreach ( ew_fives_captains() as $id ) {
+		$taken[ strtolower( (string) get_post_meta( $id, '_ewt_team', true ) ) ] = 1;
+	}
+	do {
+		$name = trim( $prefix . ' ' . wp_rand( 100000, 999999 ) );
+	} while ( isset( $taken[ strtolower( $name ) ] ) );
+	return $name;
+}
+
+/** Every player who joined a team, oldest first. */
 function ew_fives_players( $code ) {
 	return get_posts( array(
 		'post_type'   => 'ewt_booking',
@@ -165,11 +207,57 @@ function ew_fives_placed() {
 	return $n;
 }
 
-/** The invite link for a team, on the page the team was entered on. */
+/** The invite link for a team, on the page the team was started on. */
 function ew_fives_link( $captain ) {
 	$page = (int) get_post_meta( $captain, '_ewt_page', true );
 	$url  = $page ? get_permalink( $page ) : home_url( '/5-a-side/' );
 	return add_query_arg( 'team', (string) get_post_meta( $captain, '_ewt_team_code', true ), $url );
+}
+
+/**
+ * How a player shows on the pitch to anyone holding the team code: first
+ * name and the first letter of the surname (Jack S.), and their initials.
+ */
+function ew_fives_face( $id ) {
+	$name  = trim( (string) get_post_meta( $id, '_ewt_name', true ) );
+	$parts = preg_split( '/\s+/', $name );
+	$first = (string) ( $parts[0] ?? '' );
+	$last  = count( $parts ) > 1 ? (string) end( $parts ) : '';
+	$init  = function ( $s ) {
+		return function_exists( 'mb_substr' ) ? mb_strtoupper( mb_substr( $s, 0, 1 ) ) : strtoupper( substr( $s, 0, 1 ) );
+	};
+	return array(
+		'n' => $first . ( '' !== $last ? ' ' . $init( $last ) . '.' : '' ),
+		'i' => $init( $first ) . ( '' !== $last ? $init( $last ) : '' ),
+	);
+}
+
+/** A team as the page shows it: its name, code, link and everyone in it. */
+function ew_fives_info( $captain ) {
+	$code    = (string) get_post_meta( $captain, '_ewt_team_code', true );
+	$members = array_merge( array( $captain ), ew_fives_players( $code ) );
+	return array(
+		'name'    => (string) get_post_meta( $captain, '_ewt_team', true ),
+		'code'    => strtoupper( $code ),
+		'link'    => ew_fives_link( $captain ),
+		'named'   => '1' === (string) get_post_meta( $captain, '_ewt_fives_named', true ),
+		'count'   => count( $members ),
+		'players' => array_map( 'ew_fives_face', $members ),
+	);
+}
+
+/** When places open, as a Unix time in milliseconds, or 0 when not set. */
+function ew_fives_opens_ms( $opens ) {
+	$opens = trim( (string) $opens );
+	if ( '' === $opens ) {
+		return 0;
+	}
+	try {
+		$d = new DateTime( $opens, wp_timezone() );
+	} catch ( Exception $e ) {
+		return 0;
+	}
+	return $d->getTimestamp() * 1000;
 }
 
 function ew_fives_shortcode( $atts ) {
@@ -181,78 +269,108 @@ function ew_fives_shortcode( $atts ) {
 	$team = $cap ? (string) get_post_meta( $cap, '_ewt_team', true ) : '';
 	$join = '' !== $team;
 
+	$keys  = array( 'need_team', 'need_name', 'need_email', 'need_phone', 'failed', 'bad_code', 'done_of', 'joined', 'players', 'player_one', 'in_lead', 'invite_msg', 'copied', 'open_now', 'min', 'max', 'join_title' );
 	$words = array(
-		'need_team'   => $a['need_team'],
-		'need_name'   => $a['need_name'],
-		'need_email'  => $a['need_email'],
-		'need_phone'  => $a['need_phone'],
-		'failed'      => $a['failed'],
-		'copied'      => $a['invite_copied'],
-		'copy'        => $a['invite_copy'],
-		'msg'         => $a['invite_msg'],
-		'app_title'   => $a['app_title'],
-		'app_wait'    => $a['app_wait'],
-		'app_join'    => $a['app_join'],
-		'ticket_wait' => $a['ticket_wait'],
-		'ticket_date' => $a['ticket_date'],
-		'join'        => $join ? $code : '',
-		'team'        => $team,
-		'rest'        => esc_url_raw( rest_url( 'eastwood/v1/fives' ) ),
-	) + ( function_exists( 'ew_optin_words' ) ? ew_optin_words( 'fives', $a ) : array() );
+		'join'  => $join ? $code : '',
+		'team'  => $team,
+		'rest'  => esc_url_raw( rest_url( 'eastwood/v1/fives' ) ),
+		'opens' => ew_fives_opens_ms( $a['opens'] ),
+	);
+	foreach ( $keys as $k ) {
+		$words[ $k ] = (string) $a[ $k ];
+	}
+	$words += function_exists( 'ew_optin_words' ) ? ew_optin_words( 'fives', $a ) : array();
 
-	$info = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="11" x2="12" y2="17"/><circle cx="12" cy="7.5" r="0.6" fill="currentColor"/></svg>';
-	$wa   = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M.057 24l1.687-6.163a11.867 11.867 0 0 1-1.587-5.946C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 0 1 8.413 3.488 11.824 11.824 0 0 1 3.48 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 0 1-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884a9.86 9.86 0 0 0 1.51 5.26l-.999 3.648 3.978-1.007zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/></svg>';
+	$info   = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><line x1="12" y1="11" x2="12" y2="17"/><circle cx="12" cy="7.5" r="0.6" fill="currentColor"/></svg>';
+	$pencil = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+	$tick   = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+	$chev   = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+	$share  = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 
 	$head = $join ? str_replace( '{team}', $team, (string) $a['join_title'] ) : (string) $a['form_title'];
 
-	$h  = '<section class="ewf" data-page="' . (int) ( $post ? $post->ID : 0 ) . '">';
-	$h .= '<form class="ewf-form" data-step="1" novalidate>';
-	$h .= '<div class="ewf-bar" aria-hidden="true"><span></span><span></span>' . ( $join ? '' : '<span></span>' ) . '</div>';
+	$h = '<section class="ewf" data-page="' . (int) ( $post ? $post->ID : 0 ) . '">';
+
+	// The countdown, over the card on the first step.
+	$h .= '<div class="ewf-count" data-ewf-count>';
+	$h .= '<p class="ewf-count-h" data-ewf-count-h>' . esc_html( $a['opens_label'] ) . '</p><div class="ewf-count-row">';
+	foreach ( array( 'd' => 'unit_days', 'h' => 'unit_hrs', 'm' => 'unit_min', 's' => 'unit_sec' ) as $u => $f ) {
+		$h .= '<div class="ewf-count-box"><span class="ewf-count-n" data-ewf-' . $u . '>--</span><span class="ewf-count-u">' . esc_html( $a[ $f ] ) . '</span></div>';
+	}
+	$h .= '</div></div>';
+
+	$h .= '<form class="ewf-form" data-view="email" novalidate>';
+	$h .= '<div class="ewf-bar" aria-hidden="true"><span></span><span></span><span></span></div>';
 	if ( $code && ! $join ) {
 		$h .= '<p class="ewf-err ewf-bad">' . esc_html( $a['bad_team'] ) . '</p>';
 	}
+
+	// Step one: email.
 	$h .= ew_optin_step_one( 'ewf', array_merge( $a, array( 'form_title' => $head ) ) );
 	if ( '' !== trim( (string) $a['legal'] ) ) {
 		$h .= '<p class="ewf-legal">' . esc_html( $a['legal'] ) . ' <button type="button" class="ewf-i" aria-label="' . esc_attr( $a['legal_tip'] ) . '" aria-expanded="false" data-ewf-i>' . $info . '</button></p>';
 		$h .= '<p class="ewf-tip" data-ewf-tip hidden>' . esc_html( $a['legal_tip'] ) . ( '' !== trim( (string) $a['legal_url'] ) ? ' <a href="' . esc_url( $a['legal_url'] ) . '">' . esc_html( $a['legal_link'] ) . '</a>' : '' ) . '</p>';
 	}
-	// Step two: the team (or, joining, just the person).
+
+	// Step two: your details.
 	$h .= '<div class="ewf-two" data-ewo-two hidden>';
-	$h .= '<p class="ewf-head">' . esc_html( $join ? $a['join_next'] : $a['next_title'] ) . '</p>';
-	if ( ! $join ) {
-		$h .= '<label class="ewf-lab" for="ewfTeam">' . esc_html( $a['team_label'] ) . '</label><input class="ewf-in" id="ewfTeam" type="text" maxlength="40" autocomplete="off">';
-	}
+	$h .= '<p class="ewf-head">' . esc_html( $a['details_title'] ) . '</p>';
 	$h .= '<label class="ewf-lab" for="ewfName">' . esc_html( $a['name_label'] ) . '</label><input class="ewf-in" id="ewfName" type="text" autocomplete="name" data-ewo-save="name">';
 	$h .= '<label class="ewf-lab" for="ewfPhone">' . esc_html( $a['phone_label'] ) . '</label><input class="ewf-in" id="ewfPhone" type="tel" autocomplete="tel" data-ewo-save="phone">';
 	if ( '' !== trim( (string) $a['phone_note'] ) ) {
 		$h .= '<p class="ewf-note">' . esc_html( $a['phone_note'] ) . '</p>';
 	}
-	$h .= '<label class="ewf-tick"><input type="checkbox" id="ewfConsent" checked><span>' . esc_html( $a['consent'] ) . '</span></label>';
 	$h .= '<p class="ewf-err" role="alert" data-ewf-err2></p>';
-	$h .= '<button type="submit" class="ewf-btn">' . esc_html( $join ? $a['join_send'] : $a['send2'] ) . '</button>';
+	$h .= '<button type="submit" class="ewf-btn" data-ewf-details>' . esc_html( $a['send2'] ) . '</button>';
 	$h .= '</div>';
-	// Step three: the team's invite link.
-	if ( ! $join ) {
-		$h .= '<div class="ewf-three" data-ewf-three hidden>';
-		$h .= '<p class="ewf-head">' . esc_html( $a['invite_title'] ) . '</p>';
-		$h .= '<p class="ewf-lead">' . esc_html( $a['invite_note'] ) . '</p>';
-		$h .= '<p class="ewf-link" data-ewf-link></p>';
-		$h .= '<a class="ewf-btn ewf-wa" data-ewf-wa href="#" target="_blank" rel="noopener">' . $wa . esc_html( $a['invite_wa'] ) . '</a>';
-		$h .= '<button type="button" class="ewf-btn ewf-ghost" data-ewf-copy>' . esc_html( $a['invite_copy'] ) . '</button>';
-		$h .= '<button type="button" class="ewf-skip" data-ewf-done>' . esc_html( $a['invite_done'] ) . '</button>';
-		$h .= '</div>';
-	}
+
+	// Step three: start or join.
+	$h .= '<div class="ewf-pane" data-ewf-pane="choose" hidden>';
+	$h .= '<p class="ewf-head">' . esc_html( $a['choose_title'] ) . '</p>';
+	$h .= '<button type="button" class="ewf-btn" data-ewf-new>' . esc_html( $a['new_btn'] ) . '</button>';
+	$h .= '<p class="ewf-note">' . esc_html( $a['new_note'] ) . '</p>';
+	$h .= '<button type="button" class="ewf-btn ewf-ghost" data-ewf-go="code">' . esc_html( $a['join_btn'] ) . '</button>';
+	$h .= '<p class="ewf-note">' . esc_html( $a['join_note'] ) . '</p>';
+	$h .= '<p class="ewf-err" role="alert" data-ewf-err3></p>';
+	$h .= '</div>';
+
+	// Joining: the code.
+	$h .= '<div class="ewf-pane" data-ewf-pane="code" hidden>';
+	$h .= '<p class="ewf-head">' . esc_html( $a['code_title'] ) . '</p>';
+	$h .= '<label class="ewf-lab" for="ewfCode">' . esc_html( $a['code_label'] ) . '</label><input class="ewf-in ewf-code-in" id="ewfCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="' . esc_attr( $a['code_hint'] ) . '">';
+	$h .= '<p class="ewf-note">' . esc_html( $a['code_note'] ) . '</p>';
+	$h .= '<p class="ewf-err" role="alert" data-ewf-err4></p>';
+	$h .= '<button type="button" class="ewf-btn" data-ewf-find>' . esc_html( $a['find'] ) . '</button>';
+	$h .= '</div>';
+
+	// Joining: is it the right team?
+	$h .= '<div class="ewf-pane" data-ewf-pane="check" hidden>';
+	$h .= '<p class="ewf-head" data-ewf-check-name></p>';
+	$h .= '<p class="ewf-lead">' . esc_html( $a['check_lead'] ) . '</p>';
+	$h .= '<div class="ewf-pitch" data-ewf-pitch></div>';
+	$h .= '<p class="ewf-err" role="alert" data-ewf-err5></p>';
+	$h .= '<button type="button" class="ewf-btn" data-ewf-join>' . esc_html( $a['join_send'] ) . '</button>';
+	$h .= '<button type="button" class="ewf-btn ewf-ghost" data-ewf-go="code">' . esc_html( $a['not_mine'] ) . '</button>';
+	$h .= '</div>';
+
+	// Your team.
+	$h .= '<div class="ewf-pane" data-ewf-pane="team" hidden>';
+	$h .= '<div class="ewf-name"><p class="ewf-head" data-ewf-team-name></p><button type="button" class="ewf-pen" data-ewf-pen aria-label="' . esc_attr( $a['task_name'] ) . '" hidden>' . $pencil . '</button></div>';
+	$h .= '<div class="ewf-rename" data-ewf-rename hidden><input class="ewf-in" type="text" maxlength="40" data-ewf-rename-in aria-label="' . esc_attr( $a['task_name'] ) . '"><div class="ewf-rename-row"><button type="button" class="ewf-btn" data-ewf-rename-save>' . esc_html( $a['rename_save'] ) . '</button><button type="button" class="ewf-btn ewf-ghost" data-ewf-rename-cancel>' . esc_html( $a['rename_cancel'] ) . '</button></div><p class="ewf-err" role="alert" data-ewf-err6></p></div>';
+	$h .= '<div class="ewf-tasks" data-ewf-tasks hidden>';
+	$h .= '<p class="ewf-done" data-ewf-done></p><div class="ewf-meter"><span data-ewf-meter></span></div>';
+	$h .= '<button type="button" class="ewf-task" data-ewf-task="name"><span class="ewf-dot">' . $tick . '</span><span class="ewf-task-t">' . esc_html( $a['task_name'] ) . '</span><span class="ewf-task-s"></span>' . $chev . '</button>';
+	$h .= '<button type="button" class="ewf-task" data-ewf-task="invite"><span class="ewf-dot">' . $tick . '</span><span class="ewf-task-t">' . esc_html( $a['task_invite'] ) . '</span><span class="ewf-task-s" data-ewf-joined></span>' . $chev . '</button>';
+	$h .= '</div>';
+	$h .= '<p class="ewf-lead" data-ewf-in-lead hidden>' . esc_html( $a['in_lead'] ) . '</p>';
+	$h .= '<p class="ewf-count-p" data-ewf-count-p></p>';
+	$h .= '<div class="ewf-pitch" data-ewf-pitch></div>';
+	$h .= '<p class="ewf-squad">' . esc_html( $a['squad_note'] ) . '</p>';
+	$h .= '<button type="button" class="ewf-btn ewf-white" data-ewf-invite>' . $share . esc_html( $a['invite_btn'] ) . '</button>';
+	$h .= '<p class="ewf-copied" data-ewf-copied hidden></p>';
+	$h .= '</div>';
+
 	$h .= '</form>';
-	// The last page: the place, in the app.
-	$h .= ew_inapp_panel( $join ? $a['app_join'] : $a['app_title'], array(
-		'title' => $join ? $team : '',
-		'sub'   => (string) $a['ticket_sub'],
-		'day'   => '',
-		'date'  => strtoupper( (string) $a['ticket_date'] ),
-		'time'  => '',
-		'stub'  => '',
-		'stub2' => '',
-	) );
 	$h .= '<script type="application/json" class="ewf-words">' . wp_json_encode( $words ) . '</script>';
 	return $h . '</section>';
 }
@@ -303,7 +421,14 @@ function ew_fives_block_on( $post ) {
 	return ew_fives_atts( $atts );
 }
 
+/** The 5-a-side booking a finished claim ("bid.key") belongs to, or 0. */
+function ew_fives_me( $req ) {
+	$id = function_exists( 'ew_optin_owner' ) ? ew_optin_owner( $req ) : 0;
+	return ( $id && 'fives' === get_post_meta( $id, '_ewt_status', true ) ) ? $id : 0;
+}
+
 add_action( 'rest_api_init', function () {
+	/* Start a team, or join one. */
 	register_rest_route( 'eastwood/v1', '/fives', array(
 		'methods'             => 'POST',
 		'permission_callback' => '__return_true',
@@ -316,17 +441,13 @@ add_action( 'rest_api_init', function () {
 			$join = ew_fives_clean_code( (string) $req->get_param( 'join' ) );
 			$cap  = $join ? ew_fives_team( $join ) : 0;
 			if ( $join && ! $cap ) {
-				return new WP_REST_Response( array( 'message' => $a['bad_team'] ), 400 );
+				return new WP_REST_Response( array( 'message' => $a['bad_code'] ), 400 );
 			}
 			$name  = trim( sanitize_text_field( (string) $req->get_param( 'name' ) ) );
 			$name  = ( '' !== $name && function_exists( 'ew_person_name' ) ) ? ew_person_name( $name ) : $name;
-			$team  = trim( sanitize_text_field( (string) $req->get_param( 'team' ) ) );
 			$bid   = function_exists( 'ew_optin_claim' ) ? ew_optin_claim( $req ) : 0;
 			$email = $bid ? (string) get_post_meta( $bid, '_ewt_email', true ) : sanitize_email( (string) $req->get_param( 'email' ) );
 			$phone = trim( sanitize_text_field( (string) $req->get_param( 'phone' ) ) );
-			if ( ! $cap && '' === $team ) {
-				return new WP_REST_Response( array( 'message' => $a['need_team'] ), 400 );
-			}
 			if ( '' === $name ) {
 				return new WP_REST_Response( array( 'message' => $a['need_name'] ), 400 );
 			}
@@ -337,10 +458,9 @@ add_action( 'rest_api_init', function () {
 				return new WP_REST_Response( array( 'message' => $a['need_phone'] ), 400 );
 			}
 			if ( $cap ) {
-				$team = (string) get_post_meta( $cap, '_ewt_team', true );
-				$code = $join;
 				// Somebody already in this team, joining again, is the same player.
-				foreach ( ew_fives_players( $code ) as $pid ) {
+				$here = array_merge( array( $cap ), ew_fives_players( $join ) );
+				foreach ( $here as $pid ) {
 					if ( 0 === strcasecmp( (string) get_post_meta( $pid, '_ewt_email', true ), $email ) && $pid !== $bid ) {
 						if ( $bid ) {
 							wp_delete_post( $bid, true );
@@ -348,18 +468,9 @@ add_action( 'rest_api_init', function () {
 						return ew_fives_answer( $pid );
 					}
 				}
-			}
-			if ( ! $cap ) {
-				// The same captain entering the same team twice is one team.
-				foreach ( ew_fives_captains() as $tid ) {
-					if ( 0 === strcasecmp( (string) get_post_meta( $tid, '_ewt_email', true ), $email )
-						&& 0 === strcasecmp( (string) get_post_meta( $tid, '_ewt_team', true ), $team ) && $tid !== $bid ) {
-						if ( $bid ) {
-							wp_delete_post( $bid, true );
-						}
-						return ew_fives_answer( $tid );
-					}
-				}
+				$team = (string) get_post_meta( $cap, '_ewt_team', true );
+			} else {
+				$team = ew_fives_new_name( (string) $a['team_prefix'] );
 			}
 			if ( $bid ) {
 				$id = $bid;
@@ -375,22 +486,21 @@ add_action( 'rest_api_init', function () {
 				return new WP_REST_Response( array( 'message' => $a['failed'] ), 500 );
 			}
 			$meta = array(
-				'name'    => $name,
-				'email'   => $email,
-				'phone'   => $phone,
-				'event'   => (string) $a['event'],
-				'page'    => $post->ID,
-				'url'     => get_permalink( $post ),
-				'lines'   => $team,
-				'total'   => 0,
-				'status'  => 'fives',
-				'consent' => $req->get_param( 'consent' ) ? 'yes' : 'no',
-				'hook'    => (string) $a['crm_hook'],
-				'team'    => $team,
+				'name'   => $name,
+				'email'  => $email,
+				'phone'  => $phone,
+				'event'  => (string) $a['event'],
+				'page'   => $post->ID,
+				'url'    => get_permalink( $post ),
+				'lines'  => $team,
+				'total'  => 0,
+				'status' => 'fives',
+				'hook'   => (string) $a['crm_hook'],
+				'team'   => $team,
 			);
 			if ( $cap ) {
 				$meta['fives_role'] = 'player';
-				$meta['team_code']  = $code;
+				$meta['team_code']  = $join;
 				$meta['extra']      = '5-a-side player';
 			} else {
 				$meta['fives_role'] = 'captain';
@@ -408,17 +518,72 @@ add_action( 'rest_api_init', function () {
 			return ew_fives_answer( $id );
 		},
 	) );
+
+	/* A team by its code: enough to check it is the right one. */
+	register_rest_route( 'eastwood/v1', '/fives/team', array(
+		'methods'             => 'GET',
+		'permission_callback' => '__return_true',
+		'callback'            => function ( $req ) {
+			$cap = ew_fives_team( (string) $req->get_param( 'code' ) );
+			if ( ! $cap ) {
+				$post = get_post( (int) $req->get_param( 'page' ) );
+				$a    = $post ? ew_fives_block_on( $post ) : ew_fives_defaults();
+				return new WP_REST_Response( array( 'message' => $a ? $a['bad_code'] : '' ), 404 );
+			}
+			$info = ew_fives_info( $cap );
+			unset( $info['link'] );
+			return array( 'team' => $info );
+		},
+	) );
+
+	/* Your own team, coming back to the page. */
+	register_rest_route( 'eastwood/v1', '/fives/me', array(
+		'methods'             => 'GET',
+		'permission_callback' => '__return_true',
+		'callback'            => function ( $req ) {
+			$id = ew_fives_me( $req );
+			if ( ! $id ) {
+				return new WP_REST_Response( array( 'ok' => 0 ), 404 );
+			}
+			return ew_fives_answer( $id );
+		},
+	) );
+
+	/* A new name for the team, by whoever started it. */
+	register_rest_route( 'eastwood/v1', '/fives/rename', array(
+		'methods'             => 'POST',
+		'permission_callback' => '__return_true',
+		'callback'            => function ( $req ) {
+			$id = ew_fives_me( $req );
+			if ( ! $id || 'captain' !== get_post_meta( $id, '_ewt_fives_role', true ) ) {
+				return new WP_REST_Response( array( 'message' => 'not yours' ), 403 );
+			}
+			$post = get_post( (int) get_post_meta( $id, '_ewt_page', true ) );
+			$a    = $post ? ew_fives_block_on( $post ) : null;
+			$a    = $a ? $a : ew_fives_defaults();
+			$name = trim( sanitize_text_field( (string) $req->get_param( 'name' ) ) );
+			$name = function_exists( 'mb_substr' ) ? mb_substr( $name, 0, 40 ) : substr( $name, 0, 40 );
+			if ( '' === $name ) {
+				return new WP_REST_Response( array( 'message' => $a['need_team'] ), 400 );
+			}
+			$code = (string) get_post_meta( $id, '_ewt_team_code', true );
+			foreach ( array_merge( array( $id ), ew_fives_players( $code ) ) as $pid ) {
+				update_post_meta( $pid, '_ewt_team', $name );
+				update_post_meta( $pid, '_ewt_lines', $name );
+			}
+			update_post_meta( $id, '_ewt_fives_named', '1' );
+			return ew_fives_answer( $id );
+		},
+	) );
 } );
 
-/** What the page needs once someone is in: the app panel, the team, its link, its list. */
+/** What the page needs once someone is in: their team, and their claim to come back with. */
 function ew_fives_answer( $id ) {
 	$out  = function_exists( 'ew_optin_finished' ) ? ew_optin_finished( $id ) : array( 'ok' => 1 );
 	$code = (string) get_post_meta( $id, '_ewt_team_code', true );
 	$cap  = 'captain' === get_post_meta( $id, '_ewt_fives_role', true ) ? $id : ew_fives_team( $code );
-	$out['team'] = (string) get_post_meta( $id, '_ewt_team', true );
 	$out['role'] = (string) get_post_meta( $id, '_ewt_fives_role', true );
-	$out['list'] = $cap ? (string) get_post_meta( $cap, '_ewt_fives_list', true ) : '';
-	$out['link'] = $cap ? ew_fives_link( $cap ) : '';
+	$out['team'] = $cap ? ew_fives_info( $cap ) : null;
 	return $out;
 }
 
@@ -634,41 +799,74 @@ add_filter( 'ew_om_body', function ( $text, $key, $booking_id ) {
 	return str_replace( '{team_link}', $cap ? ew_fives_link( $cap ) : home_url( '/5-a-side/' ), (string) $text );
 }, 20, 3 );
 
+
 /* --- Look and behaviour ------------------------------------------------ */
 
 function ew_fives_css() {
 	return <<<'CSS'
-.ewf{font-family:"Instrument Sans",system-ui,sans-serif;color:#101010;max-width:640px;margin:0 auto}
+.ewf{font-family:"Instrument Sans",system-ui,sans-serif;color:#fff;max-width:640px;margin:0 auto}
 .ewf *{box-sizing:border-box}
 .ewf [hidden]{display:none!important}
-.ewf-form{background:#000;color:#fff;border-radius:14px;padding:36px 40px 40px}
-.ewf .ewf-head{margin:0 0 18px;font-family:Anton,Impact,sans-serif;font-size:34px;line-height:1;text-transform:uppercase;color:#fff}
-.ewf-bar{display:flex;gap:6px;margin:0 0 18px}
-.ewf-bar span{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.22)}
-.ewf-form[data-step="1"] .ewf-bar span:nth-child(1),.ewf-form[data-step="2"] .ewf-bar span:nth-child(-n+2),.ewf-form[data-step="3"] .ewf-bar span{background:#fff}
-.ewf .ewf-lab{display:block;margin:16px 0 6px;font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#fff}
-.ewf .ewf-in{width:100%;height:50px;border:1px solid rgba(255,255,255,.35);border-radius:8px;background:#111;color:#fff;font:inherit;font-size:17px;padding:0 14px}
-.ewf .ewf-in:focus{outline:none;border-color:#fff}
-.ewf .ewf-tick{display:flex;gap:10px;align-items:flex-start;margin:18px 0 0;font-size:15px;color:#fff;cursor:pointer}
-.ewf .ewf-tick input{margin:3px 0 0;width:18px;height:18px}
-.ewf .ewf-err{margin:12px 0 0;min-height:1.2em;font-size:14px;color:#ff6b6b}
+.ewf .ewf-count{margin:0 0 18px}
+.ewf .ewf-count-h{margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#fff}
+.ewf .ewf-count-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.ewf .ewf-count-box{display:flex;flex-direction:column;align-items:center;padding:8px 0 10px;border:1px solid rgba(255,255,255,.16);border-radius:8px;background:rgba(255,255,255,.08)}
+.ewf .ewf-count-n{font-family:Anton,Impact,sans-serif;font-size:36px;line-height:40px;color:#fff}
+.ewf .ewf-count-u{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.6)}
+.ewf-form{background:#0b0b0b;color:#fff;border-radius:10px;padding:16px 16px 24px}
+.ewf .ewf-head{margin:0 0 14px;font-family:Anton,Impact,sans-serif;font-size:26px;line-height:30px;text-transform:uppercase;color:#fff}
+.ewf-bar{display:flex;gap:8px;margin:0 0 16px}
+.ewf-bar span{flex:1;height:4px;border-radius:2px;background:#3a3a3c}
+.ewf-form[data-view="email"] .ewf-bar span:nth-child(1),.ewf-form[data-view="details"] .ewf-bar span:nth-child(-n+2),.ewf-form[data-view="choose"] .ewf-bar span,.ewf-form[data-view="code"] .ewf-bar span,.ewf-form[data-view="check"] .ewf-bar span,.ewf-form[data-view="team"] .ewf-bar span{background:#fff}
+.ewf .ewf-lab{display:block;margin:14px 0 6px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#fff}
+.ewf .ewf-in{width:100%;height:46px;border:1px solid #3d3d3f;border-radius:8px;background:#161616;color:#fff;font:inherit;font-size:16px;padding:0 14px}
+.ewf .ewf-in::placeholder{color:#7c7c82}
+.ewf .ewf-in:focus{outline:none;border-color:rgba(255,255,255,.7)}
+.ewf .ewf-code-in{text-transform:uppercase;letter-spacing:.08em}
+.ewf .ewf-err{margin:10px 0 0;min-height:1.2em;font-size:14px;color:#ff6b6b}
 .ewf .ewf-err:empty{display:none}
-.ewf .ewf-bad{margin:0 0 14px}
-.ewf .ewf-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:54px;margin-top:14px;border:0;border-radius:8px;background:#CC0000;color:#fff;font-family:Anton,Impact,sans-serif;font-size:22px;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;text-decoration:none}
+.ewf .ewf-bad{margin:0 0 12px}
+.ewf .ewf-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:48px;margin-top:14px;border:0;border-radius:8px;background:#CC0000;color:#fff;font-family:Anton,Impact,sans-serif;font-size:20px;letter-spacing:.01em;text-transform:uppercase;cursor:pointer;text-decoration:none}
 .ewf .ewf-btn[disabled]{opacity:.6;cursor:default}
-.ewf .ewf-ghost{background:transparent;border:1px solid rgba(255,255,255,.35)}
-.ewf .ewf-wa{background:#fff;color:#000!important}
-.ewf .ewf-note{margin:6px 0 4px;font-size:14px;color:rgba(255,255,255,.7)}
-.ewf .ewf-lead{margin:0 0 6px;font-size:15px;line-height:1.45;color:#c9c9cf}
-.ewf .ewf-link{margin:12px 0 0;padding:12px 14px;border:1px solid rgba(255,255,255,.18);border-radius:8px;font-size:15px;color:#fff;overflow-wrap:anywhere}
-.ewf .ewf-skip{display:block;margin:12px auto 0;border:0;background:none;color:#9a9aa3;font:inherit;font-size:15px;text-decoration:underline;cursor:pointer;padding:4px 8px}
+.ewf .ewf-ghost{background:transparent;border:1.5px solid #fff}
+.ewf .ewf-white{background:#fff;color:#000;font-family:"Instrument Sans",system-ui,sans-serif;font-size:16px;font-weight:700;text-transform:none;height:52px}
+.ewf .ewf-note{margin:8px 0 0;font-size:13px;line-height:18px;color:rgba(255,255,255,.65)}
+.ewf .ewf-lead{margin:-4px 0 12px;font-size:15px;line-height:22px;font-weight:700;color:#fff}
 .ewf .ewf-legal{margin:14px 0 0;font-size:13px;line-height:1.6;color:#9a9aa3}
 .ewf .ewf-i{background:none;border:0;padding:0;color:#9a9aa3;cursor:pointer;vertical-align:-2px}
 .ewf .ewf-tip{margin:6px 0 0;font-size:13px;line-height:1.5;color:#9a9aa3}
 .ewf .ewf-tip a{color:#fff}
-.ewf-form[data-step="2"] .ewf-legal,.ewf-form[data-step="2"] .ewf-tip,.ewf-form[data-step="3"] .ewf-legal,.ewf-form[data-step="3"] .ewf-tip{display:none}
-.ewf-form,.ewf .ewi{scroll-margin-top:100px}
-@media (max-width:640px){.ewf-form{padding:28px 20px 30px}}
+.ewf-form:not([data-view="email"]) .ewf-legal,.ewf-form:not([data-view="email"]) .ewf-tip,.ewf-form:not([data-view="email"]) .ewf-bad{display:none}
+.ewf .ewf-name{display:flex;align-items:flex-start;gap:10px}
+.ewf .ewf-name .ewf-head{margin-bottom:12px}
+.ewf .ewf-pen{flex:none;margin-top:4px;padding:0;border:0;background:none;color:#fff;cursor:pointer}
+.ewf .ewf-rename{margin:0 0 14px}
+.ewf .ewf-rename-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ewf .ewf-done{margin:0 0 8px;font-size:13px;font-weight:700;color:#fff}
+.ewf .ewf-meter{height:4px;border-radius:2px;background:rgba(255,255,255,.15);margin:0 0 6px;overflow:hidden}
+.ewf .ewf-meter span{display:block;height:100%;width:0;background:#fff;border-radius:2px;transition:width .3s}
+.ewf .ewf-task{display:flex;align-items:center;gap:14px;width:100%;padding:16px 0;border:0;border-bottom:1px solid rgba(255,255,255,.12);background:none;color:#fff;font:inherit;text-align:left;cursor:pointer}
+.ewf .ewf-dot{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;border:2px solid #fff;color:transparent}
+.ewf .ewf-task-t{flex:1;font-size:16px;line-height:22px;font-weight:700}
+.ewf .ewf-task-s{font-size:13px;font-weight:500;color:rgba(255,255,255,.55)}
+.ewf .ewf-task > svg{flex:none;color:rgba(255,255,255,.55)}
+.ewf .ewf-task.is-done .ewf-dot{background:#fff;color:#000}
+.ewf .ewf-task.is-done .ewf-task-t{font-weight:500;color:rgba(255,255,255,.55);text-decoration:line-through}
+.ewf .ewf-tasks{margin:0 0 20px}
+.ewf .ewf-count-p{margin:0 0 8px;font-size:15px;font-weight:700;color:#fff}
+.ewf .ewf-pitch{position:relative;width:100%;aspect-ratio:366/340;border-radius:12px;background:#2A8049;overflow:hidden}
+.ewf .ewf-pitch:before{content:"";position:absolute;inset:12px;border:1.5px solid rgba(255,255,255,.35);border-radius:4px}
+.ewf .ewf-pitch:after{content:"";position:absolute;left:12px;right:12px;top:50%;height:1.5px;background:rgba(255,255,255,.35)}
+.ewf .ewf-circle{position:absolute;left:50%;top:50%;width:20%;aspect-ratio:1;border:1.5px solid rgba(255,255,255,.35);border-radius:50%;transform:translate(-50%,-50%)}
+.ewf .ewf-spot{position:absolute;width:88px;margin-left:-44px;margin-top:-24px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.ewf .ewf-av{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:#CC0000;border:2px solid #fff;color:#fff;font-weight:700;font-size:15px}
+.ewf .ewf-av.is-empty{background:rgba(255,255,255,.08);border:1.5px dashed rgba(255,255,255,.4);color:rgba(255,255,255,.4);font-size:22px;font-weight:400}
+.ewf .ewf-av.is-next{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.85);color:rgba(255,255,255,.85)}
+.ewf .ewf-spot-n{font-size:12px;line-height:16px;font-weight:700;color:#fff;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:88px}
+.ewf .ewf-squad{margin:12px 0 0;text-align:center;font-size:14px;line-height:20px;color:rgba(255,255,255,.75)}
+.ewf .ewf-copied{margin:10px 0 0;text-align:center;font-size:14px;color:#fff;overflow-wrap:anywhere}
+.ewf-form,.ewf .ewf-count{scroll-margin-top:100px}
+@media (max-width:420px){.ewf .ewf-spot{width:70px;margin-left:-35px}.ewf .ewf-av{width:40px;height:40px;font-size:13px}.ewf .ewf-count-n{font-size:30px;line-height:34px}}
 CSS;
 }
 
@@ -678,58 +876,169 @@ function ew_fives_js() {
  var root = document.querySelector('.ewf'); if(!root) return;
  var wordsEl = root.querySelector('.ewf-words'); if(!wordsEl) return;
  var W = JSON.parse(wordsEl.textContent), page = root.getAttribute('data-page');
- var form = root.querySelector('.ewf-form'), err = root.querySelector('[data-ewf-err2]');
- var two = root.querySelector('.ewf-two'), three = root.querySelector('[data-ewf-three]');
- var ib = root.querySelector('[data-ewf-i]'), tip = root.querySelector('[data-ewf-tip]');
- if(ib && tip) ib.addEventListener('click', function(){ tip.hidden = !tip.hidden; ib.setAttribute('aria-expanded', tip.hidden ? 'false' : 'true'); });
- function step(n){ form.setAttribute('data-step', String(n)); }
+ var form = root.querySelector('.ewf-form'), one = root.querySelector('[data-ewo-one]'), two = root.querySelector('[data-ewo-two]');
+ var count = root.querySelector('[data-ewf-count]');
+ var store = 'ewf:me:' + page;
+ var me = null, found = '';
+ function q(s){ return root.querySelector(s); }
+ function pane(n){ return root.querySelector('[data-ewf-pane="' + n + '"]'); }
+ function view(v){
+  form.setAttribute('data-view', v);
+  one.hidden = v !== 'email'; two.hidden = v !== 'details';
+  ['choose','code','check','team'].forEach(function(n){ pane(n).hidden = n !== v; });
+  count.hidden = v !== 'email';
+  if(v !== 'email'){ try{ form.scrollIntoView({behavior:'smooth', block:'start'}); }catch(e){} }
+ }
  function val(id){ var el = root.querySelector('#' + id); return el ? el.value.trim() : ''; }
- var O = window.ewOptin ? ewOptin(root, W, {open: function(){ step(2); }}) : {bid: 0, key: '', email: ''};
- var claim = '';
- function done(x){
-   form.hidden = true;
-   var p = root.querySelector('[data-ewi]');
-   if(p){
-     var h = p.querySelector('.ewi-h'), t = p.querySelector('.ewi-tkt'), d = p.querySelector('.ewi-tkw span');
-     var wait = x.list === 'waiting';
-     if(h) h.textContent = W.join ? W.app_join : (wait ? W.app_wait : W.app_title);
-     if(t) t.textContent = x.team || W.team || '';
-     if(d) d.textContent = String(wait ? W.ticket_wait : W.ticket_date).toUpperCase();
-   }
-   if(window.ewInapp) ewInapp(root, claim);
+ function fill(s, map){ s = String(s); for(var k in map){ s = s.split('{' + k + '}').join(map[k]); } return s; }
+ function call(method, path, body){
+  var url = W.rest + path, opt = {method: method, headers: {'Content-Type':'application/json'}};
+  if(method === 'GET'){ url += (url.indexOf('?') < 0 ? '?' : '&') + new URLSearchParams(body).toString(); }
+  else { opt.body = JSON.stringify(body); }
+  return fetch(url, opt).then(function(r){ return r.json().then(function(j){ return {ok: r.ok, j: j}; }, function(){ return {ok: false, j: {}}; }); });
+ }
+
+ /* The legal tip. */
+ var ib = q('[data-ewf-i]'), tip = q('[data-ewf-tip]');
+ if(ib && tip) ib.addEventListener('click', function(){ tip.hidden = !tip.hidden; ib.setAttribute('aria-expanded', tip.hidden ? 'false' : 'true'); });
+
+ /* The countdown to places opening. */
+ var opens = +W.opens || 0;
+ function pad(n){ return n < 10 ? '0' + n : String(n); }
+ function tick(){
+  if(!opens) return;
+  var left = Math.max(0, Math.floor((opens - Date.now()) / 1000));
+  q('[data-ewf-d]').textContent = pad(Math.floor(left / 86400));
+  q('[data-ewf-h]').textContent = pad(Math.floor(left % 86400 / 3600));
+  q('[data-ewf-m]').textContent = pad(Math.floor(left % 3600 / 60));
+  q('[data-ewf-s]').textContent = pad(left % 60);
+  if(!left){ q('[data-ewf-count-h]').textContent = W.open_now; return; }
+  setTimeout(tick, 1000);
+ }
+ tick();
+
+ /* The pitch: everyone in the team, then empty places up to the squad size. */
+ var SPOTS = [[26,16],[50,16],[74,16],[38,38],[62,38],[38,64],[62,64],[26,86],[50,86],[74,86]];
+ function pitch(el, players){
+  el.innerHTML = '<span class="ewf-circle"></span>';
+  var max = Math.max(+W.max || 10, players.length);
+  for(var i = 0; i < max; i++){
+   var at = SPOTS[i] || [50, 50], p = players[i];
+   var s = document.createElement('div'); s.className = 'ewf-spot';
+   s.style.left = at[0] + '%'; s.style.top = at[1] + '%';
+   var av = document.createElement('div'); av.className = 'ewf-av' + (p ? '' : ' is-empty' + (i === players.length ? ' is-next' : ''));
+   av.textContent = p ? p.i : '+'; s.appendChild(av);
+   if(p){ var n = document.createElement('div'); n.className = 'ewf-spot-n'; n.textContent = p.n; s.appendChild(n); }
+   el.appendChild(s);
+  }
+ }
+
+ /* Your team. */
+ function team(x){
+  me = x; var t = x.team || {}, lead = x.role === 'captain';
+  try{ localStorage.setItem(store, x.claim); }catch(e){}
+  q('[data-ewf-team-name]').textContent = t.name || '';
+  q('[data-ewf-pen]').hidden = !lead;
+  q('[data-ewf-rename]').hidden = true;
+  q('[data-ewf-tasks]').hidden = !lead;
+  q('[data-ewf-in-lead]').hidden = lead;
+  var min = +W.min || 5, n = t.count || 0, named = !!t.named, full = n >= min, done = (named ? 1 : 0) + (full ? 1 : 0);
+  q('[data-ewf-done]').textContent = fill(W.done_of, {n: done, total: 2});
+  q('[data-ewf-meter]').style.width = (done * 50) + '%';
+  q('[data-ewf-task="name"]').classList.toggle('is-done', named);
+  q('[data-ewf-task="invite"]').classList.toggle('is-done', full);
+  q('[data-ewf-joined]').textContent = fill(W.joined, {n: n});
+  q('[data-ewf-count-p]').textContent = n === 1 ? W.player_one : fill(W.players, {n: n});
+  pitch(pane('team').querySelector('[data-ewf-pitch]'), t.players || []);
+  view('team');
+ }
+
+ /* Steps one and two: email, then you. */
+ var O = window.ewOptin ? ewOptin(root, W, {open: function(){ view('details'); }}) : {bid: 0, key: '', email: ''};
+ var err2 = q('[data-ewf-err2]');
+ function you(){ return {page: page, bid: O.bid, key: O.key, email: O.email, name: val('ewfName'), phone: val('ewfPhone')}; }
+ function enter(code, btn, err){
+  var body = you(); if(code) body.join = code; else body['new'] = 1;
+  btn.disabled = true; err.textContent = '';
+  call('POST', '', body).then(function(x){
+   btn.disabled = false;
+   if(!x.ok){ err.textContent = (x.j && x.j.message) || W.failed; return; }
+   if(O.done) O.done();
+   team(x.j);
+  }).catch(function(){ btn.disabled = false; err.textContent = W.failed; });
  }
  form.addEventListener('submit', function(e){
-   e.preventDefault(); err.textContent = '';
-   var team = W.join ? '' : val('ewfTeam'), name = val('ewfName'), phone = val('ewfPhone');
-   if(!W.join && !team){ err.textContent = W.need_team; return; }
-   if(!name){ err.textContent = W.need_name; return; }
-   if(phone.replace(/\D/g,'').length < 10){ err.textContent = W.need_phone; return; }
-   var tick = root.querySelector('#ewfConsent');
-   var btn = two.querySelector('.ewf-btn'); btn.disabled = true;
-   fetch(W.rest, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
-     page: page, bid: O.bid, key: O.key, email: O.email, name: name, phone: phone, team: team, join: W.join,
-     consent: (tick && tick.checked) ? 1 : 0
-   })})
-   .then(function(r){ return r.json().then(function(j){ return {ok: r.ok, j: j}; }); })
-   .then(function(x){
-     if(!x.ok){ err.textContent = (x.j && x.j.message) || W.failed; btn.disabled = false; return; }
-     if(O.done) O.done();
-     claim = x.j.claim || '';
-     if(W.join || !three || !x.j.link){ done(x.j); return; }
-     var link = x.j.link, msg = String(W.msg).replace('{team}', x.j.team || team).replace('{link}', link);
-     three.querySelector('[data-ewf-link]').textContent = link;
-     three.querySelector('[data-ewf-wa]').href = 'https://wa.me/?text=' + encodeURIComponent(msg);
-     var cp = three.querySelector('[data-ewf-copy]');
-     cp.addEventListener('click', function(){
-       var ok = function(){ cp.textContent = W.copied; setTimeout(function(){ cp.textContent = W.copy; }, 2000); };
-       try{ navigator.clipboard.writeText(link).then(ok, ok); }catch(e2){ ok(); }
-     });
-     three.querySelector('[data-ewf-done]').addEventListener('click', function(){ done(x.j); });
-     two.hidden = true; three.hidden = false; step(3);
-     try{ form.scrollIntoView({behavior:'smooth', block:'start'}); }catch(e3){}
-   })
-   .catch(function(){ err.textContent = W.failed; btn.disabled = false; });
+  e.preventDefault();
+  if(form.getAttribute('data-view') !== 'details') return;
+  err2.textContent = '';
+  if(!val('ewfName')){ err2.textContent = W.need_name; return; }
+  if(val('ewfPhone').replace(/\D/g,'').length < 10){ err2.textContent = W.need_phone; return; }
+  if(W.join){ enter(W.join, q('[data-ewf-details]'), err2); return; }
+  view('choose');
  });
+
+ /* Step three: start one, or join one. */
+ q('[data-ewf-new]').addEventListener('click', function(){ enter('', this, q('[data-ewf-err3]')); });
+ root.querySelectorAll('[data-ewf-go]').forEach(function(b){ b.addEventListener('click', function(){ view(b.getAttribute('data-ewf-go')); try{ q('#ewfCode').focus(); }catch(e){} }); });
+ var err4 = q('[data-ewf-err4]'), findBtn = q('[data-ewf-find]');
+ function find(){
+  var code = val('ewfCode').toLowerCase().replace(/[^a-z0-9]/g, '');
+  err4.textContent = '';
+  if(!code){ err4.textContent = W.bad_code; return; }
+  findBtn.disabled = true;
+  call('GET', '/team', {code: code, page: page}).then(function(x){
+   findBtn.disabled = false;
+   if(!x.ok || !x.j.team){ err4.textContent = (x.j && x.j.message) || W.bad_code; return; }
+   found = code;
+   q('[data-ewf-check-name]').textContent = x.j.team.name;
+   pitch(pane('check').querySelector('[data-ewf-pitch]'), x.j.team.players || []);
+   view('check');
+  }).catch(function(){ findBtn.disabled = false; err4.textContent = W.failed; });
+ }
+ findBtn.addEventListener('click', find);
+ q('#ewfCode').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); find(); } });
+ q('[data-ewf-join]').addEventListener('click', function(){ enter(found, this, q('[data-ewf-err5]')); });
+
+ /* Renaming, by whoever started the team. */
+ var box = q('[data-ewf-rename]'), rin = q('[data-ewf-rename-in]'), err6 = q('[data-ewf-err6]');
+ function rename(){ if(!me || me.role !== 'captain') return; rin.value = (me.team && me.team.name) || ''; err6.textContent = ''; box.hidden = false; try{ rin.focus(); rin.select(); }catch(e){} }
+ q('[data-ewf-pen]').addEventListener('click', rename);
+ q('[data-ewf-task="name"]').addEventListener('click', rename);
+ q('[data-ewf-rename-cancel]').addEventListener('click', function(){ box.hidden = true; });
+ function save(){
+  var name = rin.value.trim(), b = q('[data-ewf-rename-save]');
+  if(!name){ err6.textContent = W.need_team; return; }
+  b.disabled = true;
+  call('POST', '/rename', {claim: me.claim, name: name}).then(function(x){
+   b.disabled = false;
+   if(!x.ok){ err6.textContent = (x.j && x.j.message) || W.failed; return; }
+   team(x.j);
+  }).catch(function(){ b.disabled = false; err6.textContent = W.failed; });
+ }
+ q('[data-ewf-rename-save]').addEventListener('click', save);
+ rin.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); save(); } });
+
+ /* Inviting: the phone's own share sheet, or the link copied. */
+ var copied = q('[data-ewf-copied]');
+ function invite(){
+  if(!me || !me.team) return;
+  var t = me.team, text = fill(W.invite_msg, {team: t.name, link: t.link, code: t.code});
+  if(navigator.share){ navigator.share({text: text}).catch(function(){}); return; }
+  var show = function(){ copied.textContent = W.copied + ': ' + t.link; copied.hidden = false; };
+  try{ navigator.clipboard.writeText(text).then(show, show); }catch(e){ show(); }
+ }
+ q('[data-ewf-invite]').addEventListener('click', invite);
+ q('[data-ewf-task="invite"]').addEventListener('click', invite);
+
+ /* Coming back: straight to your team. */
+ var kept = ''; try{ kept = localStorage.getItem(store) || ''; }catch(e){}
+ if(kept){
+  call('GET', '/me', {claim: kept}).then(function(x){
+   if(!x.ok || !x.j.team){ try{ localStorage.removeItem(store); }catch(e){} return; }
+   if(W.join && x.j.team.code.toLowerCase() !== W.join) return;
+   team(x.j);
+  }).catch(function(){});
+ }
 })();
 JS;
 }
@@ -742,11 +1051,11 @@ add_action( 'wp_enqueue_scripts', function () {
 	if ( ! $post || ! function_exists( 'ew_post_contains' ) || ! ew_post_contains( $post, 'eastwood_fives' ) ) {
 		return;
 	}
-	wp_enqueue_style( 'ewc-fonts', 'https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@400;600;700&display=swap', array(), null ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
+	wp_enqueue_style( 'ewc-fonts', 'https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@400;500;600;700&display=swap', array(), null ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
 	wp_register_style( 'ew-fives', false, array(), EW_FWP_VERSION );
 	wp_enqueue_style( 'ew-fives' );
-	wp_add_inline_style( 'ew-fives', ew_fives_css() . ( function_exists( 'ew_inapp_css' ) ? ew_inapp_css() : '' ) );
+	wp_add_inline_style( 'ew-fives', ew_fives_css() );
 	wp_register_script( 'ew-fives', '', array(), EW_FWP_VERSION, true );
 	wp_enqueue_script( 'ew-fives' );
-	wp_add_inline_script( 'ew-fives', ( function_exists( 'ew_optin_js' ) ? ew_optin_js() . ew_inapp_js() : '' ) . ew_fives_js() );
+	wp_add_inline_script( 'ew-fives', ( function_exists( 'ew_optin_js' ) ? ew_optin_js() : '' ) . ew_fives_js() );
 }, 22 );
