@@ -60,6 +60,7 @@ function ew_notify_routes() {
 		'interest'   => 'Academy interest registered',
 		'meeting'    => 'Academy 1:1 booked',
 		'application' => 'Job application',
+		'fives'       => '5-a-side sign-up',
 	);
 }
 
@@ -114,6 +115,7 @@ function ew_notify_kinds() {
 		'interest'  => 'Academy interest registered',
 		'meeting'   => 'Academy 1:1 booked',
 		'application' => 'Job application',
+		'fives'       => '5-a-side sign-up',
 	);
 }
 
@@ -122,6 +124,9 @@ function ew_notify_kinds() {
  * busy inbox: [SHIRT PURCHASE] Home shirt, M -- Jane Smith.
  */
 function ew_notify_tag( $id, $status ) {
+	if ( 'fives' === $status && function_exists( 'ew_fives_notify_tag' ) ) {
+		return ew_fives_notify_tag( $id );
+	}
 	$tags = array(
 		'claimed'     => 'FREE TICKET CLAIMED',
 		'halftime'    => 'HALF-TIME SHOW SIGN-UP',
@@ -203,6 +208,11 @@ function ew_notify_body( $id, $kind ) {
 		$lines[] = 'Page: ' . $url;
 	}
 	$lines[] = '';
+	if ( 'fives' === $m( 'status' ) ) {
+		$cap     = function_exists( 'ew_fives_team' ) ? ew_fives_team( $m( 'team_code' ) ) : 0;
+		$lines[] = 'The team: ' . admin_url( 'admin.php?page=ew-fives' . ( $cap ? '&team=' . (int) $cap : '' ) );
+		return implode( "\n", $lines );
+	}
 	$lines[] = 'All of them: ' . admin_url( 'edit.php?post_type=ewt_booking' );
 	$lines[] = 'This one: ' . admin_url( 'post.php?post=' . (int) $id . '&action=edit' );
 	return implode( "\n", $lines );

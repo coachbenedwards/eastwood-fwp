@@ -748,7 +748,7 @@ add_action( 'template_redirect', function () {
  * of the Bookings list and its spreadsheet so the two never mix.
  */
 add_action( 'admin_menu', function () {
-	add_menu_page( '5-a-side teams', '5-a-side', 'edit_posts', 'ew-fives', 'ew_fives_admin', 'dashicons-groups', 27 );
+	add_menu_page( '5-a-side teams', '5-a-side', 'edit_posts', 'ew-fives', 'ew_fives_panel', 'dashicons-groups', 27 );
 }, 30 );
 
 /** The query rule that leaves 5-a-side out of a list of bookings. */
@@ -790,42 +790,7 @@ add_filter( 'parent_file', function ( $file ) {
 	return $file;
 } );
 
-function ew_fives_admin() {
-	$caps = ew_fives_captains();
-	echo '<div class="wrap"><h1>5-a-side teams</h1>';
-	echo '<p>' . esc_html( sprintf( 'Teams registered: %d.', count( $caps ) ) ) . '</p>';
-	echo '<table class="widefat striped"><thead><tr><th>#</th><th>Team</th><th>Status</th><th>Captain</th><th>Email</th><th>Mobile</th><th>Players joined</th><th>Invite link</th><th>Entered</th><th>Paid for</th></tr></thead><tbody>';
-	$n = 0;
-	foreach ( $caps as $id ) {
-		$n++;
-		$code    = (string) get_post_meta( $id, '_ewt_team_code', true );
-		$players = array();
-		foreach ( ew_fives_players( $code ) as $pid ) {
-			$players[] = (string) get_post_meta( $pid, '_ewt_name', true );
-		}
-		$lst  = (string) get_post_meta( $id, '_ewt_fives_list', true );
-		$list = 'place' === $lst ? 'Place secured' : ( 'out' === $lst ? 'No place (refunded)' : ( 'waiting' === $lst ? 'Waiting list' : 'Registered' ) );
-		echo '<tr><td>' . (int) $n . '</td>';
-		echo '<td><strong>' . esc_html( (string) get_post_meta( $id, '_ewt_team', true ) ) . '</strong></td>';
-		echo '<td>' . esc_html( $list ) . '</td>';
-		echo '<td><a href="' . esc_url( get_edit_post_link( $id ) ) . '">' . esc_html( (string) get_post_meta( $id, '_ewt_name', true ) ) . '</a></td>';
-		echo '<td>' . esc_html( (string) get_post_meta( $id, '_ewt_email', true ) ) . '</td>';
-		echo '<td>' . esc_html( (string) get_post_meta( $id, '_ewt_phone', true ) ) . '</td>';
-		echo '<td>' . esc_html( count( $players ) . ( $players ? ': ' . implode( ', ', $players ) : '' ) ) . '</td>';
-		echo '<td><code>' . esc_html( ew_fives_link( $id ) ) . '</code></td>';
-		echo '<td>' . esc_html( get_the_date( 'j M, H:i', $id ) ) . '</td>';
-		$paid = function_exists( 'ew_fives_covered' ) ? count( array_filter( ew_fives_members( $id ), 'ew_fives_covered' ) ) : 0;
-		echo '<td>' . esc_html( $paid . ' of ' . ( count( $players ) + 1 ) ) . '</td></tr>';
-	}
-	if ( ! $caps ) {
-		echo '<tr><td colspan="10">No teams yet.</td></tr>';
-	}
-	echo '</tbody></table>';
-	if ( function_exists( 'ew_fives_admin_square' ) ) {
-		ew_fives_admin_square();
-	}
-	echo '</div>';
-}
+/* The panel itself is in fives-admin.php. */
 
 /* --- Emails ------------------------------------------------------------ */
 
