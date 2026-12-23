@@ -20,7 +20,9 @@ add_action( 'init', function () {
 	}
 	status_header( 200 );
 	nocache_headers();
-	header( 'Content-Type: text/plain; charset=utf-8' );
+	header( 'Content-Type: application/octet-stream' );
+	header( 'Content-Disposition: attachment; filename="apple-developer-merchantid-domain-association"' );
+	header( 'Content-Length: ' . filesize( $file ) );
 	readfile( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 	exit;
 }, 0 );
