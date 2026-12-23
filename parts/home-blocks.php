@@ -769,15 +769,20 @@ add_shortcode( 'eastwood_home_show', 'ew_hb_show_sc' );
  * the button is left off rather than sending somebody somewhere random.
  * ------------------------------------------------------------------ */
 
-/** The published page closest to a mistyped address, or null. */
-function ew_lost_guess( $path ) {
+/**
+ * Ranks the published pages against a mistyped address: the closest page,
+ * how far out it is, how far out the next closest is, and how far out is
+ * still close enough. Null when there is nothing to compare.
+ */
+function ew_lost_rank( $path ) {
 	$path = strtolower( trim( (string) $path, '/' ) );
 	if ( '' === $path ) {
 		return null;
 	}
-	$best  = null;
-	$score = PHP_INT_MAX;
-	$pages = get_posts( array(
+	$best   = null;
+	$score  = PHP_INT_MAX;
+	$second = PHP_INT_MAX;
+	$pages  = get_posts( array(
 		'post_type'      => 'page',
 		'post_status'    => 'publish',
 		'numberposts'    => 300,
@@ -795,19 +800,57 @@ function ew_lost_guess( $path ) {
 			$d = min( $d, 1 );
 		}
 		if ( $d < $score ) {
-			$score = $d;
-			$best  = $id;
+			$second = $score;
+			$score  = $d;
+			$best   = $id;
+		} elseif ( $d < $second ) {
+			$second = $d;
 		}
 	}
 	if ( ! $best ) {
 		return null;
 	}
-	$limit = max( 2, (int) floor( strlen( $path ) / 4 ) );
-	if ( $score > $limit ) {
+	return array(
+		'id'     => $best,
+		'score'  => $score,
+		'second' => $second,
+		'limit'  => max( 2, (int) floor( strlen( $path ) / 4 ) ),
+	);
+}
+
+/** The published page closest to a mistyped address, or null. */
+function ew_lost_guess( $path ) {
+	$r = ew_lost_rank( $path );
+	if ( ! $r || $r['score'] > $r['limit'] ) {
 		return null;
 	}
-	return array( 'title' => get_the_title( $best ), 'url' => get_permalink( $best ) );
+	return array( 'title' => get_the_title( $r['id'] ), 'url' => get_permalink( $r['id'] ) );
 }
+
+/*
+ * A clear typo goes straight to its page instead of the Offside page,
+ * keeping anything after the ? (invite codes, campaign tags). Clear means
+ * close enough, and nearer than every other page, so an address that could
+ * be either of two pages still gets Offside and the person picks. Files,
+ * feeds and WordPress's own addresses are never touched.
+ */
+add_action( 'template_redirect', function () {
+	if ( ! is_404() || is_admin() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+		return;
+	}
+	$req  = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	$path = strtolower( trim( urldecode( (string) wp_parse_url( $req, PHP_URL_PATH ) ), '/' ) );
+	if ( '' === $path || strlen( $path ) > 80 || preg_match( '/\.[a-z0-9]{2,5}$/', $path ) || preg_match( '#^(wp-|feed|xmlrpc)#', $path ) ) {
+		return;
+	}
+	$r = ew_lost_rank( $path );
+	if ( ! $r || $r['score'] > $r['limit'] || $r['score'] >= $r['second'] ) {
+		return;
+	}
+	$q = (string) wp_parse_url( $req, PHP_URL_QUERY );
+	wp_safe_redirect( get_permalink( $r['id'] ) . ( '' !== $q ? '?' . $q : '' ), 301 );
+	exit;
+}, 5 );
 
 function ew_hb_lost_sc( $atts ) {
 	$atts = shortcode_atts(
