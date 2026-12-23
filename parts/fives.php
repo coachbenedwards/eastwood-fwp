@@ -395,8 +395,9 @@ add_action( 'rest_api_init', function () {
 			} else {
 				$meta['fives_role'] = 'captain';
 				$meta['team_code']  = ew_fives_new_code();
-				$meta['fives_list'] = ew_fives_placed() < max( 0, (int) $a['places'] ) ? 'place' : 'waiting';
-				$meta['extra']      = 'place' === $meta['fives_list'] ? '5-a-side team' : '5-a-side team, waiting list';
+				// No limit while teams register: the 32 places are only taken when places open and teams pay.
+				$meta['fives_list'] = 'registered';
+				$meta['extra']      = '5-a-side team';
 			}
 			foreach ( $meta as $k => $v ) {
 				update_post_meta( $id, '_ewt_' . $k, $v );
@@ -553,8 +554,8 @@ add_filter( 'parent_file', function ( $file ) {
 function ew_fives_admin() {
 	$caps = ew_fives_captains();
 	echo '<div class="wrap"><h1>5-a-side teams</h1>';
-	echo '<p>' . esc_html( sprintf( 'Teams entered: %d. With a place: %d. Waiting list: %d.', count( $caps ), ew_fives_placed(), count( $caps ) - ew_fives_placed() ) ) . '</p>';
-	echo '<table class="widefat striped"><thead><tr><th>#</th><th>Team</th><th>Place</th><th>Captain</th><th>Email</th><th>Mobile</th><th>Players joined</th><th>Invite link</th><th>Entered</th></tr></thead><tbody>';
+	echo '<p>' . esc_html( sprintf( 'Teams registered: %d.', count( $caps ) ) ) . '</p>';
+	echo '<table class="widefat striped"><thead><tr><th>#</th><th>Team</th><th>Status</th><th>Captain</th><th>Email</th><th>Mobile</th><th>Players joined</th><th>Invite link</th><th>Entered</th></tr></thead><tbody>';
 	$n = 0;
 	foreach ( $caps as $id ) {
 		$n++;
@@ -563,7 +564,7 @@ function ew_fives_admin() {
 		foreach ( ew_fives_players( $code ) as $pid ) {
 			$players[] = (string) get_post_meta( $pid, '_ewt_name', true );
 		}
-		$list = 'place' === get_post_meta( $id, '_ewt_fives_list', true ) ? 'Place' : 'Waiting list';
+		$list = 'waiting' === get_post_meta( $id, '_ewt_fives_list', true ) ? 'Waiting list' : 'Registered';
 		echo '<tr><td>' . (int) $n . '</td>';
 		echo '<td><strong>' . esc_html( (string) get_post_meta( $id, '_ewt_team', true ) ) . '</strong></td>';
 		echo '<td>' . esc_html( $list ) . '</td>';
