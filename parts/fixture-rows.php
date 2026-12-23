@@ -2,15 +2,7 @@
 /**
  * The fixture rows on the hospitality page.
  *
- * These were a block of hand-written HTML in the builder with three games
- * typed into it, a countdown that had to be told the kick-off by hand, and
- * two links that went nowhere useful: Book hospitality opened an email, and
- * Buy tickets left the site for app.fanbaseclub.com. So the page invited
- * somebody to buy and then sent them somewhere the club's own ticketing
- * knows nothing about -- no booking, no quantity counted, no release
- * respected -- and the three games would have gone stale by hand.
- *
- * It is a block now, on the same fixture data and the same sales settings
+ * It is a block, on the same fixture data and the same sales settings
  * as everywhere else. The rows come from the league feed, the buttons are
  * the ones the match card uses, and pressing the ticket one turns the row
  * over into the same ticket. The row shape itself is kept exactly: every
