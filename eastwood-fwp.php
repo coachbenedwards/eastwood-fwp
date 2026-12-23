@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Eastwood — club data
  * Description: Everything the Eastwood site needs from outside WordPress: the Football Web Pages proxy (live fixtures, results, league table and full match detail), the club-badge store, and the importer that pulls the club's news across from Pitchero.
- * Version: 3.181.0
+ * Version: 3.181.1
  * Author: Eastwood FC
  *
  * INSTALL: a normal plugin at wp-content/plugins/eastwood-fwp/. Updates come
@@ -896,65 +896,25 @@ function ew_fwp_settings_page() {
 /* ------------------------------------------------------------------ *
  * /claimtickets/
  *
- * Until October 2026 the whole domain was a GoDaddy forward to a Fanbase
- * fixture page, so eastwoodfc.com WAS the ticket link. Pointing the domain at
- * this site ends that forward, and the ticket link has to survive it — it is
- * on printed matter and in posts that are already out.
- *
- * A DNS record cannot redirect one path, so it lives here instead. The target
- * is an option rather than a constant because it is a SINGLE FIXTURE on
- * Fanbase: the id changes every home game. Hard-coding it would mean a plugin
- * release before every match, which is exactly the trap the homepage was in.
+ * The address printed on the QR codes of the free tickets. It goes to the
+ * club's own claim page, /claimticket/, which turns itself over to the next
+ * home game, so this never needs changing. Anything after the ? (campaign
+ * tags, a school or batch code) is carried across.
  * ------------------------------------------------------------------ */
-
-const EW_CLAIM_SLUG    = 'claimtickets';
-const EW_CLAIM_DEFAULT = 'https://app.fanbaseclub.com/fixture/eastwoodfc/23383';
-
-function ew_claim_url() {
-	$url = trim( (string) get_option( 'ew_claim_url', '' ) );
-	return '' !== $url ? $url : EW_CLAIM_DEFAULT;
-}
 
 add_action( 'template_redirect', function () {
 	if ( is_admin() ) {
 		return;
 	}
-
-	$path = trim( (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH ), '/' );
-	if ( EW_CLAIM_SLUG !== strtolower( $path ) ) {
+	$req  = (string) ( $_SERVER['REQUEST_URI'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+	$path = trim( (string) wp_parse_url( $req, PHP_URL_PATH ), '/' );
+	if ( 'claimtickets' !== strtolower( $path ) ) {
 		return;
 	}
-
-	$url = ew_claim_url();
-	if ( '' === $url ) {
-		return;
-	}
-
-	// 302, never 301. The fixture changes; a permanent redirect would stay in
-	// people's browsers pointing at last month's game and could not be undone.
-	nocache_headers();
-	wp_redirect( $url, 302 );
+	$q = (string) wp_parse_url( $req, PHP_URL_QUERY );
+	wp_safe_redirect( home_url( '/claimticket/' ) . ( '' !== $q ? '?' . $q : '' ), 301 );
 	exit;
 }, 1 );
-
-add_action( 'ew_fwp_after_settings', function () {
-	if ( isset( $_POST['ew_claim_url'] ) && check_admin_referer( 'ew_claim_save' ) ) {
-		$raw = trim( (string) wp_unslash( $_POST['ew_claim_url'] ) );
-		update_option( 'ew_claim_url', '' === $raw ? '' : esc_url_raw( $raw ) );
-		echo '<div class="notice notice-success"><p>Ticket link saved.</p></div>';
-	}
-
-	echo '<h2>Ticket link</h2>';
-	echo '<p><code>' . esc_html( home_url( '/' . EW_CLAIM_SLUG . '/' ) ) . '</code> sends people straight to wherever you point it below. '
-		. 'Change it when the fixture changes &mdash; no one needs to touch the website.</p>';
-	echo '<form method="post">';
-	wp_nonce_field( 'ew_claim_save' );
-	echo '<p><input type="url" name="ew_claim_url" size="70" value="' . esc_attr( ew_claim_url() ) . '"></p>';
-	submit_button( 'Save ticket link' );
-	echo '</form>';
-	echo '<p>Leave it as it is and it keeps going to the fixture it is on now. '
-		. 'It redirects temporarily, so changing it here takes effect straight away.</p>';
-} );
 
 /* ------------------------------------------------------------------ *
  * The Football Web Pages proxy.
@@ -4278,7 +4238,7 @@ add_action( 'wp_enqueue_scripts', 'ew_teams_assets', 20 );
  * while the header reached 2.37.0, so the site was offered a version
  * older than the one it had and seven releases never landed.
  */
-const EW_FWP_VERSION = '3.181.0';
+const EW_FWP_VERSION = '3.181.1';
 
 /*
  * Parts loader.
