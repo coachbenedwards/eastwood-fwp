@@ -8,6 +8,7 @@
  *   Overview      places taken, teams, players, money, and what needs someone
  *   Teams         every team, filtered by where it stands, and a spreadsheet
  *   A team        its players; rename it, change a player, take one out
+ *   Fixtures      each Monday: which teams play, on which pitch, and when
  *   Waiting list  everyone who asked to be told when a place comes up
  *   Payments      every payment, through Stripe; check one, refund one
  *   Settings      when places open, the price, places, squad sizes, who is told
@@ -213,6 +214,7 @@ function ew_fives_panel() {
 	$tabs = array(
 		'overview' => 'Overview',
 		'teams'    => 'Teams',
+		'fixtures' => 'Fixtures',
 		'waiting'  => 'Waiting list',
 		'payments' => 'Payments',
 		'settings' => 'Settings',
@@ -516,9 +518,11 @@ function ew_fp_tab_settings() {
 	echo '<tr><th><label for="ewfpPlaces">Team places</label></th><td><input id="ewfpPlaces" type="number" min="1" name="places" value="' . esc_attr( (string) $a['places'] ) . '" class="small-text"></td></tr>';
 	echo '<tr><th><label for="ewfpMin">Players needed to claim a place</label></th><td><input id="ewfpMin" type="number" min="1" name="min" value="' . esc_attr( (string) $a['min'] ) . '" class="small-text"></td></tr>';
 	echo '<tr><th><label for="ewfpMax">Most players in a squad</label></th><td><input id="ewfpMax" type="number" min="1" name="max" value="' . esc_attr( (string) $a['max'] ) . '" class="small-text"></td></tr>';
+	echo '<tr><th><label for="ewfpSlots">Kick-offs</label></th><td><input id="ewfpSlots" type="text" name="slots" value="' . esc_attr( implode( ', ', ew_ff_slots() ) ) . '" class="regular-text"><p class="description">Separate with commas. The screens at the ground use these times too.</p></td></tr>';
+	echo '<tr><th><label for="ewfpPitches">Pitches</label></th><td><input id="ewfpPitches" type="number" min="1" max="8" name="pitches" value="' . (int) ew_ff_pitches() . '" class="small-text"></td></tr>';
 	echo '<tr><th><label for="ewfpTo">Sign-up emails go to</label></th><td><input id="ewfpTo" type="text" name="notify" value="' . esc_attr( (string) get_option( 'ew_notify_to_fives', '' ) ) . '" class="regular-text"><p class="description">An email for every team entered and every player who joins. More than one address: separate with commas.</p></td></tr>';
 	echo '</tbody></table>';
-	echo '<p class="ewfp-muted">These are the fields on the 5-a-side block' . ( $page ? ' on <a href="' . esc_url( get_permalink( $page ) ) . '" target="_blank">' . esc_html( wp_parse_url( get_permalink( $page ), PHP_URL_PATH ) ) . '</a>' : '' ) . ', so changing them here changes the page too.</p>';
+	echo '<p class="ewfp-muted">Places open, the price, places and squad sizes are fields on the 5-a-side block' . ( $page ? ' on <a href="' . esc_url( get_permalink( $page ) ) . '" target="_blank">' . esc_html( wp_parse_url( get_permalink( $page ), PHP_URL_PATH ) ) . '</a>' : '' ) . ', so changing them here changes the page too.</p>';
 	submit_button( 'Save changes' );
 	echo '</form>';
 	echo '<h2>Who can open this panel</h2><p>Anyone with a website login who can edit posts. People with that login now:</p><ul style="list-style:disc;margin-left:20px">';
@@ -556,10 +560,16 @@ add_action( 'admin_post_ewfp_settings', function () {
 	if ( (int) $set['max'] < (int) $set['min'] ) {
 		ew_fp_done( 'The most players in a squad cannot be fewer than the players needed to claim a place.', array( 'tab' => 'settings' ), false );
 	}
+	$slots = ew_ff_parse_slots( sanitize_text_field( wp_unslash( (string) ( $_POST['slots'] ?? '' ) ) ) );
+	if ( ! $slots ) {
+		ew_fp_done( 'Kick-offs need at least one time, like 7:00.', array( 'tab' => 'settings' ), false );
+	}
 	$r = ew_fp_write_block( $set );
 	if ( true !== $r ) {
 		ew_fp_done( $r, array( 'tab' => 'settings' ), false );
 	}
+	update_option( 'ew_fives_slots', implode( ', ', $slots ) );
+	update_option( 'ew_fives_pitches', max( 1, min( 8, (int) ( $_POST['pitches'] ?? 4 ) ) ) );
 	$to = function_exists( 'ew_notify_parse' ) ? ew_notify_parse( wp_unslash( (string) ( $_POST['notify'] ?? '' ) ) ) : array();
 	update_option( 'ew_notify_to_fives', implode( ', ', $to ) );
 	ew_fp_done( 'Saved. The page shows the new settings once its cache is cleared (CDN Cache → Purge Everything).', array( 'tab' => 'settings' ) );
